@@ -15,9 +15,9 @@ import requests
 PUBLIC = "https://api.bybit.com"       # котировки (без ключа)
 PRIVATE = "https://api-demo.bybit.com"  # демо-счет; не менять на реальный адрес
 RECV_WINDOW = "5000"
-DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XAUUSDT", "CLUSDT", "NATGASUSDT"]
+DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XAUUSDT", "USOUSDT", "CLUSDT", "NATGASUSDT"]
 
-ALIASES = {"CL": "CL нефть oil WTI USO", "NATGAS": "NATGAS газ gas"}  # чтобы находились поиском
+ALIASES = {"CL": "CL нефть oil WTI", "NATGAS": "NATGAS газ gas"}  # чтобы находились поиском
 
 _session = requests.Session()
 _key = _secret = ""

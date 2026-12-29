@@ -65,8 +65,10 @@
   #tf { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
   #tf button { padding: 5px 11px; } #tf button.active { background: #ffffff40; }
   #title { font-size: 18px; font-weight: 650; margin-right: auto; }
-  #inds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-  #inds button { padding: 3px 10px; font-size: 12px; } #inds button.on { background: #ffffff40; }
+  #tf { position: relative; flex-wrap: wrap; }
+  #tf > button { height: 30px; }
+  #inds { position: absolute; top: 36px; right: 0; z-index: 9; min-width: 220px; display: flex; flex-direction: column; gap: 4px; padding: 8px; background: #1c1c1c; border-radius: 12px; box-shadow: 0 10px 30px #0009; }
+  #inds button { text-align: left; } #inds button::before { content: "☐  "; } #inds button.on { background: #4c6fff66; } #inds button.on::before { content: "☑  "; }
   #chartWrap { flex: 1; min-width: 0; position: relative; }
   #chart { position: absolute; inset: 0; }
   #legend { position: absolute; top: 4px; left: 6px; z-index: 5; pointer-events: none; font-variant-numeric: tabular-nums; }
@@ -115,8 +117,10 @@
   </header>
   <aside class="glass" id="side"><form id="findForm"><input id="find" placeholder="Поиск: oil, gas…"></form><div id="watch"></div></aside>
   <main class="glass" id="chartBox">
-    <div id="tf"><span id="title"></span><button id="gear" title="Настройки графика">⚙</button></div>
-    <div id="inds"></div>
+    <div id="tf"><span id="title"></span>
+      <button id="indsBtn">ƒx Индикаторы</button><button id="gear" title="Настройки графика">⚙</button>
+      <div id="inds" class="hidden"></div>
+    </div>
     <div id="chartRow">
       <div id="drawbar"></div>
       <div id="chartWrap">
@@ -267,7 +271,9 @@ async function refresh(id) {
      <td><button data-cancel="${esc(o.ticket)}">Отменить</button></td></tr>`).join("")
     || `<tr><td colspan="9" class="muted">Позиций и ордеров нет</td></tr>`;
   $("inds").innerHTML = r.indicators.map(i =>
-    `<button data-i="${esc(i.id)}" class="${enabled.has(i.id) ? "on" : ""}">${esc(i.title)}${i.error ? " ⚠" : ""}</button>`).join("");
+    `<button data-i="${esc(i.id)}" class="${enabled.has(i.id) ? "on" : ""}">${esc(i.title)}${i.error ? " ⚠" : ""}</button>`).join("")
+    || `<span class="muted">Положите файлы .py в папку indicators</span>`;
+  $("indsBtn").textContent = `ƒx Индикаторы${enabled.size ? ` (${enabled.size})` : ""}`;
   for (const i of r.indicators) if (i.error && enabled.has(i.id) && !reported.has(i.error)) { reported.add(i.error); toast(i.error); }
   draw(r, full, asked, (r.quotes.find(q => q.name === symbol) || {}).digits ?? 5);
 }
@@ -368,7 +374,10 @@ $("inds").onpointerdown = e => {
   button.classList.toggle("on");
   reported.clear();
   loaded = "";  // перерисовать с новым набором линий
+  save();
 };
+$("indsBtn").onclick = () => $("inds").classList.toggle("hidden");
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#inds, #indsBtn")) $("inds").classList.add("hidden"); });
 
 for (const name of ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"]) {
   const b = document.createElement("button");

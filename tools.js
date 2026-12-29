@@ -22,7 +22,10 @@ const TABS = {
     ["wicks", "Фитили", "check"], ["wickUp", "Фитиль роста", "color"], ["wickDown", "Фитиль падения", "color"],
     ["volume", "Объем под графиком", "check"]],
   "Строка статуса": [["Показывать"], ["showTitle", "Название инструмента", "check"], ["showOHLC", "Цены O H L C", "check"], ["showChange", "Изменение свечи", "check"]],
-  "Шкалы и линии": [["Шкала цен"], ["scaleMode", "Тип шкалы", { 0: "Обычная", 1: "Логарифмическая", 2: "Проценты" }],
+  "Шкалы и линии": [["Числа и текст на графике"], ["textColor", "Цвет чисел и текста", "color"],
+    ["textSize", "Размер текста", { 10: "10", 11: "11", 12: "12", 14: "14", 16: "16" }],
+    ["lineColor", "Цвет границ шкал", "color", "lineAlpha"],
+    ["Шкала цен"], ["scaleMode", "Тип шкалы", { 0: "Обычная", 1: "Логарифмическая", 2: "Проценты" }],
     ["lastValue", "Метка последней цены", "check"], ["priceLine", "Линия последней цены", "check"], ["timeVisible", "Время на шкале", "check"]],
   "Оформление": [["Основной стиль графика"], ["bgType", "Фон", { glass: "Стекло", solid: "Сплошной", gradient: "Градиент" }],
     ["bg", "Цвет фона", "color"], ["bg2", "Второй цвет градиента", "color"],
@@ -31,8 +34,6 @@ const TABS = {
     ["cursorColor", "Линии курсора", "color"], ["cursorStyle", "Стиль курсора", { 0: "Сплошная", 1: "Точки", 2: "Пунктир", 3: "Длинный пунктир" }],
     ["watermark", "Водяной знак", { none: "Нет", symbol: "Инструмент", full: "Инструмент и таймфрейм", demo: "Демо-торговля" }],
     ["watermarkColor", "Цвет водяного знака", "color", "watermarkAlpha"],
-    ["Шкалы"], ["textColor", "Текст", "color"], ["textSize", "Размер текста", { 10: "10", 11: "11", 12: "12", 14: "14", 16: "16" }],
-    ["lineColor", "Линии", "color", "lineAlpha"],
     ["Кнопки"], ["navigation", "Навигация", { hover: "При наведении курсора", always: "Всегда", never: "Никогда" }],
     ["Поля"], ["top", "Сверху, %", "number"], ["bottom", "Снизу, %", "number"], ["right", "Справа, бары", "number"]],
   "Торговля": [["На графике"], ["showPositions", "Позиции, SL и TP", "check"], ["showOrders", "Лимитные ордера", "check"],
@@ -40,7 +41,7 @@ const TABS = {
 };
 
 const save = async () => {
-  const r = await pywebview.api.save_settings({ cfg, drawings });
+  const r = await pywebview.api.save_settings({ cfg, drawings, indicators: [...enabled] });
   if (!r.ok) toast(r.error);
 };
 const rgba = (hex, alpha) => `rgba(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(",")},${alpha / 100})`;
@@ -76,6 +77,15 @@ function applySettings() {
   loaded = "";  // перерисовать объемы и уровни
 }
 
+// на светлом фоне светлые числа не видны (и наоборот): подбираем черный или белый текст
+const light = hex => [1, 3, 5].reduce((sum, i, n) => sum + parseInt(hex.slice(i, i + 2), 16) * [.3, .59, .11][n], 0);
+function readable() {
+  if (Math.abs(light(cfg.bg) - light(cfg.textColor)) >= 90) return;
+  const dark = light(cfg.bg) > 128;
+  cfg.textColor = dark ? "#131722" : "#e8eaf2";
+  cfg.lineColor = cfg.vGridColor = cfg.hGridColor = dark ? "#000000" : "#ffffff";
+}
+
 function row([key, label, type, alpha]) {
   if (!label) return `<h4>${key}</h4>`;
   let field;
@@ -100,6 +110,7 @@ $("tabs").onclick = e => { if (e.target.dataset.tab) { tab = e.target.dataset.ta
 $("fields").oninput = e => {
   const input = e.target, key = input.dataset.key;
   cfg[key] = input.type === "checkbox" ? input.checked : input.value;
+  if ((key === "bg" && cfg.bgType !== "glass") || (key === "bgType" && cfg.bgType !== "glass")) readable();
   applySettings();  // результат виден сразу, "Отмена" вернет как было
 };
 $("ok").onclick = () => closeDialog(true);
@@ -121,6 +132,8 @@ window.addEventListener("pywebviewready", async () => {
     ...(s.customBackground ? { bgType: "solid", bg: s.colors.background } : {}) } : {};  // настройки прошлой версии
   cfg = { ...DEFAULTS, ...old, ...s.cfg };
   drawings = s.drawings || {};
+  for (const id of s.indicators || []) enabled.add(id);
+  if (cfg.bgType !== "glass") readable();
   for (const list of Object.values(drawings)) for (const d of list) if (!d.p) d.p = [d.a, d.b].filter(Boolean);
   applySettings();
   if (await pywebview.api.bybit_saved()) { showSaved(true); $("bybitBtn").click(); }  // вход без ввода ключа
