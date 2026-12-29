@@ -315,6 +315,8 @@ class Api:
             return {"ok": True}
 
     def modify(self, ticket, sl, tp):
+        if mt5 is bybit and self._connected:
+            return bybit.set_levels(int(ticket), float(sl), float(tp))
         """Новые цены SL и TP открытой позиции, 0 убирает уровень."""
         with self._lock:
             if blocked := self._trading_blocked():

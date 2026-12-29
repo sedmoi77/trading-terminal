@@ -254,6 +254,22 @@ def orders_get():
             return found
 
 
+def set_levels(ticket, sl, tp):
+    found = next((key for key, number in list(_tickets.items()) if number == ticket), None)
+    if not found:
+        return {"ok": False, "error": "position not found"}
+    symbol, index, _ = found
+    digits = _instruments[symbol].digits
+    try:
+        _request("POST", "/v5/position/trading-stop", {
+            "category": "linear", "symbol": symbol, "tpslMode": "Full", "positionIdx": index,
+            "stopLoss": f"{sl:.{digits}f}" if sl else "0",
+            "takeProfit": f"{tp:.{digits}f}" if tp else "0"}, private=True)
+    except BybitError as error:
+        return {"ok": False, "error": str(error)}
+    return {"ok": True}
+
+
 def order_send(request):
     if request["action"] == TRADE_ACTION_REMOVE:
         if request["order"] not in _orders:
