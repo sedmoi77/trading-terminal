@@ -1,0 +1,266 @@
+"""Торговый терминал поверх MetaTrader 5 (только Windows)."""
+import math
+import sys
+import threading
+from pathlib import Path
+
+import MetaTrader5 as mt5
+import numpy as np
+import pandas as pd
+import webview
+
+import devmt5
+
+REAL_MT5 = mt5
+
+# Защита: пока False, ордера и закрытие позиций работают только на демо-счете.
+ALLOW_REAL_TRADING = False
+
+MAGIC = 260001
+TIMEFRAMES = {
+    "M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5, "M15": mt5.TIMEFRAME_M15,
+    "M30": mt5.TIMEFRAME_M30, "H1": mt5.TIMEFRAME_H1, "H4": mt5.TIMEFRAME_H4, "D1": mt5.TIMEFRAME_D1, "W1": mt5.TIMEFRAME_W1,
+}
+# Нефть и газ: у разных брокеров разные названия, берем все, что найдется
+ENERGY = ["XTIUSD", "XBRUSD", "USOIL", "UKOIL", "WTI", "BRENT", "SPOTCRUDE", "SPOTBRENT",
+          "USOUSD", "UKOUSD", "XNGUSD", "NATGAS", "NGAS"]
+
+
+# В .exe папка indicators лежит рядом с программой, чтобы ее можно было менять без пересборки
+HOME = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
+BARS = 2000     # свечей истории на графике
+WARMUP = 300    # дополнительная история для расчета индикаторов
+
+
+def indicators(rates, count):
+    """Выполняет каждый файл из indicators; файлы читаются заново, перезапуск не нужен."""
+    frame = pd.DataFrame(rates)
+    result = []
+    for path in sorted((HOME / "indicators").glob("*.py")):
+        item = {"id": path.stem, "title": path.stem, "panel": False, "lines": []}
+        try:
+            space = {"pd": pd, "np": np}
+            exec(compile(path.read_text(encoding="utf-8-sig"), str(path), "exec"), space)
+            item["title"] = str(space.get("TITLE", path.stem))
+            item["panel"] = bool(space.get("PANEL", False))
+            output = space["calc"](frame.copy())
+            for line in (output.values() if isinstance(output, dict) else [output]):
+                values = pd.Series(line, dtype="float64")
+                if len(values) != len(frame):
+                    raise ValueError("calc должен вернуть столько же значений, сколько свечей")
+                item["lines"].append([float(v) if math.isfinite(v) else None for v in values.iloc[-count:]])
+        except Exception as error:
+            item["lines"], item["error"] = [], f"{path.name}: {error!r}"
+        result.append(item)
+    return result
+
+
+def pip_size(info):
+    """Нефть: 0.01, газ: 0.001. Остальное по обычному правилу форекса."""
+    name = info.name.upper()
+    if name.startswith(("XNG", "NATGAS", "NGAS")):
+        return 0.001
+    if name.startswith(("XTI", "XBR", "USOIL", "UKOIL", "USOUSD", "UKOUSD", "WTI", "BRENT", "SPOTCRUDE", "SPOTBRENT")):
+        return 0.01
+    return info.point * (10 if info.digits in (3, 5) else 1)
+
+
+def pip_value(info):
+    """Сколько денег дает 1 пипс при объеме 1 лот."""
+    return info.trade_tick_value * pip_size(info) / info.trade_tick_size
+
+
+def fail(text):
+    return {"ok": False, "error": text}
+
+
+class Api:
+    def __init__(self):
+        self._lock = threading.RLock()  # библиотеку MT5 вызываем из одного потока за раз
+        self._connected = False
+
+    def login(self, login, password, server):
+        with self._lock:
+            login, server = str(login).strip(), str(server).strip()
+            if not login.isdigit() or not password or not server:
+                return fail("Заполните логин (цифры), пароль и сервер")
+            self.logout()
+            if not mt5.initialize(login=int(login), password=password, server=server):
+                error = mt5.last_error()
+                mt5.shutdown()
+                return fail(f"Не удалось подключиться: {error}")
+            self._connected = True
+            return {"ok": True, "symbols": self._symbols()}
+
+    def dev_login(self, balance=devmt5.START_BALANCE):
+        """Режим разработчика: вместо MetaTrader 5 работает имитация из devmt5.py."""
+        global mt5
+        with self._lock:
+            try:
+                balance = float(balance)
+            except ValueError:
+                return fail("Введите сумму числом")
+            if not 0 < balance <= 1e9:
+                return fail("Сумма должна быть больше нуля")
+            self.logout()
+            devmt5.setup(REAL_MT5, balance)
+            mt5 = devmt5
+            self._connected = True
+            return {"ok": True, "symbols": self._symbols()}
+
+    def logout(self):
+        global mt5
+        with self._lock:
+            if self._connected:
+                mt5.shutdown()
+                self._connected = False
+            mt5 = REAL_MT5
+            return {"ok": True}
+
+    def _symbols(self):
+        names = [s.name for s in (mt5.symbols_get() or [])]
+        chosen = []
+        for want in ENERGY:  # учитываем суффиксы, например XTIUSDm или USOIL.cash
+            found = next((n for n in names if n.upper().startswith(want)), None)
+            if found and found not in chosen and mt5.symbol_select(found, True):
+                chosen.append(found)
+        return chosen or [n for n in names[:12] if mt5.symbol_select(n, True)]
+
+    def find(self, text):
+        """Поиск инструмента по части названия или описания."""
+        with self._lock:
+            text = str(text).strip().lower()
+            if not self._connected or not text:
+                return fail("Введите название инструмента")
+            for s in sorted(mt5.symbols_get() or [], key=lambda s: not s.name.lower().startswith(text)):
+                if (text in s.name.lower() or text in s.description.lower()) and mt5.symbol_select(s.name, True):
+                    return {"ok": True, "symbol": s.name}
+            return fail("Инструмент не найден")
+
+    def snapshot(self, symbols, symbol, timeframe, full=True):
+        with self._lock:
+            if not self._connected:
+                return fail("Нет подключения")
+            account = mt5.account_info()
+            if account is None:
+                return fail("Связь с MT5 потеряна")
+
+            quotes = []
+            for name in symbols:
+                tick, info = mt5.symbol_info_tick(name), mt5.symbol_info(name)
+                if tick and info:
+                    quotes.append({"name": name, "bid": tick.bid, "ask": tick.ask, "digits": info.digits,
+                                   "pip": pip_size(info), "pip_value": pip_value(info)})
+
+            count = BARS if full else 3  # после первой загрузки шлем только свежие свечи
+            rates = mt5.copy_rates_from_pos(symbol, TIMEFRAMES.get(timeframe, mt5.TIMEFRAME_M15), 0, count + WARMUP)
+            candles = [] if rates is None else [
+                [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), int(r["tick_volume"])]
+                for r in rates[-count:]
+            ]
+            positions = []
+            for p in (mt5.positions_get() or []):
+                buy = p.type == mt5.POSITION_TYPE_BUY
+                info, tick = mt5.symbol_info(p.symbol), mt5.symbol_info_tick(p.symbol)
+                pips = None
+                if info and tick:
+                    pips = ((tick.bid - p.price_open) if buy else (p.price_open - tick.ask)) / pip_size(info)
+                positions.append({
+                    "ticket": str(p.ticket), "symbol": p.symbol, "side": "buy" if buy else "sell",
+                    "volume": p.volume, "open": p.price_open, "profit": p.profit,
+                    "sl": p.sl, "tp": p.tp, "pips": pips,
+                })
+
+            return {
+                "ok": True, "indicators": [] if rates is None else indicators(rates, count), "quotes": quotes, "candles": candles, "positions": positions,
+                "account": {
+                    "balance": account.balance, "equity": account.equity,
+                    "free": account.margin_free, "margin": account.margin, "currency": account.currency, "dev": mt5 is devmt5,
+                    "demo": account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO,
+                },
+            }
+
+    def _trading_blocked(self):
+        if not self._connected:
+            return "Нет подключения"
+        account = mt5.account_info()
+        if account is None:
+            return "Связь с MT5 потеряна"
+        if account.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO and not ALLOW_REAL_TRADING:
+            return "Это не демо-счет: торговля отключена (ALLOW_REAL_TRADING в app.py)"
+        return None
+
+    def _send(self, request, info):
+        # filling_mode символа: 1 = разрешен FOK, 2 = разрешен IOC
+        if info.filling_mode & 1:
+            request["type_filling"] = mt5.ORDER_FILLING_FOK
+        elif info.filling_mode & 2:
+            request["type_filling"] = mt5.ORDER_FILLING_IOC
+        else:
+            request["type_filling"] = mt5.ORDER_FILLING_RETURN
+        result = mt5.order_send(request)
+        if result is None:
+            return fail(f"Ордер не отправлен: {mt5.last_error()}")
+        if result.retcode != mt5.TRADE_RETCODE_DONE:
+            return fail(f"Отклонено ({result.retcode}): {result.comment}")
+        return {"ok": True}
+
+    def order(self, symbol, side, volume, sl, tp):
+        with self._lock:
+            if blocked := self._trading_blocked():
+                return fail(blocked)
+            info, tick = mt5.symbol_info(symbol), mt5.symbol_info_tick(symbol)
+            if not info or not tick or side not in ("buy", "sell"):
+                return fail("Инструмент недоступен")
+            try:
+                volume, sl, tp = float(volume), float(sl or 0), float(tp or 0)
+            except ValueError:
+                return fail("Объем, SL и TP должны быть числами")
+            if not all(map(math.isfinite, (volume, sl, tp))) or sl < 0 or tp < 0:
+                return fail("Некорректное число")
+            steps = volume / info.volume_step
+            if not info.volume_min <= volume <= info.volume_max or abs(steps - round(steps)) > 1e-6:
+                return fail(f"Объем: от {info.volume_min} до {info.volume_max}, шаг {info.volume_step}")
+            buy = side == "buy"
+            # sl и tp приходят в пипсах от цены входа, 0 означает "не задан"
+            price, sign, pip = tick.ask if buy else tick.bid, 1 if buy else -1, pip_size(info)
+            sl_price = round(price - sign * sl * pip, info.digits) if sl else 0.0
+            tp_price = round(price + sign * tp * pip, info.digits) if tp else 0.0
+            if (sl and sl_price <= 0) or (tp and tp_price <= 0):
+                return fail("Слишком большое расстояние в пипсах")
+            return self._send({
+                "action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": volume,
+                "type": mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL,
+                "price": price, "sl": sl_price, "tp": tp_price,
+                "deviation": 20, "magic": MAGIC, "type_time": mt5.ORDER_TIME_GTC,
+            }, info)
+
+    def close(self, ticket):
+        with self._lock:
+            if blocked := self._trading_blocked():
+                return fail(blocked)
+            found = mt5.positions_get(ticket=int(ticket))
+            if not found:
+                return fail("Позиция уже закрыта")
+            p = found[0]
+            info, tick = mt5.symbol_info(p.symbol), mt5.symbol_info_tick(p.symbol)
+            if not info or not tick:
+                return fail("Инструмент недоступен")
+            buy = p.type == mt5.POSITION_TYPE_BUY
+            return self._send({
+                "action": mt5.TRADE_ACTION_DEAL, "position": p.ticket, "symbol": p.symbol,
+                "volume": p.volume,
+                "type": mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY,
+                "price": tick.bid if buy else tick.ask,
+                "deviation": 20, "magic": MAGIC, "type_time": mt5.ORDER_TIME_GTC,
+            }, info)
+
+
+if __name__ == "__main__":
+    api = Api()
+    webview.create_window(
+        "Trading Terminal", str(Path(__file__).with_name("ui.html")),
+        js_api=api, width=1280, height=800, min_size=(1000, 650),
+    )
+    webview.start()
+    api.logout()

@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Trading Terminal</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { height: 100vh; overflow: hidden; color: #f5f7ff; font: 13px -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 12% 15%, #4a5cff88, transparent 45%), radial-gradient(circle at 88% 20%, #ff4fa366, transparent 40%),
+      radial-gradient(circle at 60% 95%, #19c7b866, transparent 50%), #0d1020; }
+  .glass { background: linear-gradient(145deg, #ffffff24, #ffffff0a); border: 1px solid #ffffff2e; border-radius: 22px;
+    backdrop-filter: blur(30px) saturate(180%); box-shadow: inset 0 1px 0 #ffffff40, 0 18px 50px #0006; }
+  input, button, select { font: inherit; color: inherit; border-radius: 12px; border: 1px solid #ffffff2b; padding: 10px 12px; background: #ffffff14; outline: none; }
+  input:focus { border-color: #8ea2ff; }
+  button { cursor: pointer; transition: transform .1s, filter .15s; }
+  button:hover { filter: brightness(1.25); } button:active { transform: scale(.97); }
+  button:disabled { opacity: .5; cursor: default; }
+  .muted { color: #c5cbe3aa; }
+  #login { height: 100%; display: grid; place-items: center; }
+  #login form { width: 340px; padding: 30px; display: grid; gap: 12px; }
+  .primary { background: #4c6fffcc; font-weight: 600; }
+  #app { height: 100%; padding: 14px; display: grid; gap: 14px; grid-template: 56px 1fr 150px / 190px 1fr 210px; }
+  .hidden { display: none !important; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 26px; padding: 0 20px; }
+  .dots { display: flex; gap: 8px; } .dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
+  header b { font-variant-numeric: tabular-nums; }
+  .badge { padding: 4px 10px; border-radius: 20px; background: #28c84040; } .badge.real { background: #ff5f5766; }
+  #side { padding: 8px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  #find { width: 100%; }
+  #watch { overflow: auto; }
+  .quote { display: flex; justify-content: space-between; padding: 10px; border-radius: 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .quote.active { background: #ffffff26; }
+  #chartBox { display: flex; flex-direction: column; padding: 14px; min-width: 0; min-height: 0; }
+  #tf { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  #tf button { padding: 5px 11px; } #tf button.active { background: #ffffff40; }
+  #title { font-size: 18px; font-weight: 650; margin-right: auto; }
+  #inds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  #inds button { padding: 3px 10px; font-size: 12px; } #inds button.on { background: #ffffff40; }
+  #chartWrap { flex: 1; min-height: 0; position: relative; }
+  #chart { position: absolute; inset: 0; }
+  #legend { position: absolute; top: 4px; left: 6px; z-index: 5; pointer-events: none; font-variant-numeric: tabular-nums; }
+  #trade { padding: 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+  #trade input { width: 100%; }
+  .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+  .buy { background: #1fbf75cc; } .sell { background: #f0506ecc; }
+  #positions { grid-column: 1 / -1; padding: 12px 18px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #ffffff18; }
+  td button { padding: 3px 10px; }
+  .up { color: #4ee59b; } .down { color: #ff7a90; }
+  #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 12px 20px; max-width: 80%; }
+</style>
+</head>
+<body>
+<div id="login">
+  <form class="glass" id="loginForm">
+    <h2>Вход в счет MT5</h2>
+    <input id="user" inputmode="numeric" placeholder="Логин" required>
+    <input id="pass" type="password" placeholder="Пароль" required>
+    <input id="server" placeholder="Сервер, например MetaQuotes-Demo" required>
+    <button class="primary" id="loginBtn">Подключиться</button>
+    <small class="muted">Пароль не сохраняется терминалом.</small>
+    <label class="muted">Сумма на тестовом счете, USD <input id="devBalance" type="number" value="1000" min="1" style="width:100%"></label>
+    <button type="button" id="devBtn">Режим разработчика (без счета)</button>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header class="glass">
+    <div class="dots"><i></i><i></i><i></i></div>
+    <span class="badge" id="mode"></span>
+    <span class="muted">Баланс <b id="balance"></b></span>
+    <span class="muted">Средства <b id="equity"></b></span>
+    <span class="muted">Маржа <b id="margin"></b></span>
+    <span class="muted">Свободная маржа <b id="free"></b></span>
+    <button id="logout" style="margin-left:auto">Выйти</button>
+  </header>
+  <aside class="glass" id="side"><form id="findForm"><input id="find" placeholder="Поиск: oil, gas…"></form><div id="watch"></div></aside>
+  <main class="glass" id="chartBox">
+    <div id="tf"><span id="title"></span></div>
+    <div id="inds"></div>
+    <div id="chartWrap"><div id="chart"></div><div id="legend"></div></div>
+  </main>
+  <aside class="glass" id="trade">
+    <label class="muted">Объем, лот</label><input id="volume" value="0.01" type="number" step="0.01" min="0">
+    <label class="muted">Stop Loss, пипсы</label><input id="sl" type="number" step="1" min="0" placeholder="не задан">
+    <small class="muted" id="slHint"></small>
+    <label class="muted">Take Profit, пипсы</label><input id="tp" type="number" step="1" min="0" placeholder="не задан">
+    <small class="muted" id="tpHint"></small>
+    <small id="pipHint"></small>
+    <div class="sides"><button class="sell" data-side="sell">Продать</button><button class="buy" data-side="buy">Купить</button></div>
+  </aside>
+  <section class="glass" id="positions">
+    <table><thead><tr><th>Инструмент</th><th>Тип</th><th>Объем</th><th>Цена входа</th><th>SL</th><th>TP</th><th>Пипсы</th><th>Прибыль</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  </section>
+</div>
+<div id="toast" class="glass hidden"></div>
+
+<script src="lightweight-charts.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const money = v => v.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let symbols = [], symbol = "", timeframe = "M15", session = 0, toastTimer;
+const enabled = new Set(), reported = new Set();
+const COLORS = ["#ffd166", "#6ecbff", "#c792ff", "#ff9f68", "#7ef0d0"];
+
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 4500);
+}
+
+function enter(r) {
+  if (!r.ok) return toast(r.error);
+  $("pass").value = "";
+  symbols = r.symbols; symbol = symbols[0] || "";
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  loaded = "";
+  loop(++session);
+}
+
+$("devBtn").onclick = async () => enter(await pywebview.api.dev_login($("devBalance").value));
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  $("loginBtn").disabled = true;
+  try {
+    const r = await pywebview.api.login($("user").value, $("pass").value, $("server").value);
+    enter(r);
+  } finally { $("loginBtn").disabled = false; }
+};
+
+$("logout").onclick = async () => {
+  session++;
+  await pywebview.api.logout();
+  $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+};
+
+let quote, currency = "";
+// сколько денег в заданном числе пипсов при текущем объеме
+const cost = pips => quote && quote.name === symbol ? `${money(pips * quote.pip_value * (+$("volume").value || 0))} ${currency}` : "";
+function hints() {
+  for (const [id, sign] of [["sl", "−"], ["tp", "+"]]) $(id + "Hint").textContent = +$(id).value > 0 && cost(1) ? `${sign}${cost(+$(id).value)}` : "";
+  $("pipHint").textContent = cost(1) ? `1 пипс = ${quote.pip} цены = ${cost(1)}` : "";
+}
+["volume", "sl", "tp"].forEach(id => $(id).oninput = hints);
+
+async function refresh(id) {
+  const asked = symbol + timeframe, full = loaded !== asked;
+  const r = await pywebview.api.snapshot(symbols, symbol, timeframe, full);
+  if (id !== session || asked !== symbol + timeframe) return;
+  if (!r.ok) return toast(r.error);
+  const a = r.account;
+  $("mode").textContent = a.dev ? "РЕАЛЬНЫЙ СЧЕТ · симуляция" : a.demo ? "Демо" : "РЕАЛЬНЫЙ СЧЕТ";
+  $("mode").classList.toggle("real", a.dev || !a.demo);
+  for (const k of ["balance", "equity", "margin", "free"]) $(k).textContent = `${money(a[k])} ${a.currency}`;
+  $("title").textContent = symbol;
+  quote = r.quotes.find(q => q.name === symbol); currency = a.currency;
+  hints();
+  $("watch").innerHTML = r.quotes.map(q =>
+    `<div class="quote ${q.name === symbol ? "active" : ""}" data-s="${esc(q.name)}"><b>${esc(q.name)}</b><span>${q.bid.toFixed(q.digits)}</span></div>`).join("");
+  $("rows").innerHTML = r.positions.map(p =>
+    `<tr><td>${esc(p.symbol)}</td><td>${p.side === "buy" ? "Покупка" : "Продажа"}</td><td>${p.volume}</td><td>${p.open}</td>
+     <td>${p.sl || "—"}</td><td>${p.tp || "—"}</td><td>${p.pips === null ? "—" : p.pips.toFixed(1)}</td><td class="${p.profit >= 0 ? "up" : "down"}">${money(p.profit)}</td>
+     <td><button data-close="${esc(p.ticket)}">Закрыть</button></td></tr>`).join("")
+    || `<tr><td colspan="9" class="muted">Открытых позиций нет</td></tr>`;
+  $("inds").innerHTML = r.indicators.map(i =>
+    `<button data-i="${esc(i.id)}" class="${enabled.has(i.id) ? "on" : ""}">${esc(i.title)}${i.error ? " ⚠" : ""}</button>`).join("");
+  for (const i of r.indicators) if (i.error && enabled.has(i.id) && !reported.has(i.error)) { reported.add(i.error); toast(i.error); }
+  draw(r, full, asked, (r.quotes.find(q => q.name === symbol) || {}).digits ?? 5);
+}
+
+async function loop(id) {
+  while (id === session) {
+    try { await refresh(id); } catch (e) { toast(String(e)); }
+    await new Promise(done => setTimeout(done, 1000));
+  }
+}
+
+const LW = LightweightCharts;
+const chart = LW.createChart($("chart"), {
+  autoSize: true,
+  layout: { background: { color: "transparent" }, textColor: "#c5cbe3", panes: { separatorColor: "#ffffff30" } },
+  grid: { vertLines: { color: "#ffffff0d" }, horzLines: { color: "#ffffff12" } },
+  crosshair: { mode: LW.CrosshairMode.Normal },
+  rightPriceScale: { borderColor: "#ffffff25" },
+  timeScale: { borderColor: "#ffffff25", timeVisible: true, rightOffset: 8 },
+});
+const candleSeries = chart.addSeries(LW.CandlestickSeries,
+  { upColor: "#4ee59b", downColor: "#ff7a90", wickUpColor: "#4ee59b", wickDownColor: "#ff7a90", borderVisible: false });
+const volumeSeries = chart.addSeries(LW.HistogramSeries, { priceScaleId: "", priceLineVisible: false, lastValueVisible: false });
+volumeSeries.priceScale().applyOptions({ scaleMargins: { top: .85, bottom: 0 } });
+let loaded = "", lastBar = null, indicatorSeries = new Map(), positionLines = [], precision = 5;
+
+const bar = ([time, open, high, low, close]) => ({ time, open, high, low, close });
+const volumeBar = k => ({ time: k[0], value: k[5], color: k[4] >= k[1] ? "#4ee59b55" : "#ff7a9055" });
+const point = (time, value) => value === null ? { time } : { time, value };
+
+function legend(k) {
+  $("legend").textContent = k ? `O ${k.open.toFixed(precision)}   H ${k.high.toFixed(precision)}   L ${k.low.toFixed(precision)}   C ${k.close.toFixed(precision)}` : "";
+}
+chart.subscribeCrosshairMove(p => legend(p.seriesData.get(candleSeries) || lastBar));
+
+function draw(r, full, key, digits) {
+  const candles = r.candles;
+  if (!candles.length) {  // истории еще нет: очищаем, чтобы не остался чужой график
+    if (full) { candleSeries.setData([]); volumeSeries.setData([]); lastBar = null; legend(); }
+    return;
+  }
+  // пропустили больше свечей, чем пришло: перезагружаем историю целиком
+  if (!full && candles[0][0] > lastBar?.time) { loaded = ""; return; }
+  precision = digits;
+  const priceFormat = { type: "price", precision: digits, minMove: 10 ** -digits };
+  if (full) {
+    for (const series of indicatorSeries.values()) chart.removeSeries(series);
+    indicatorSeries.clear();
+    candleSeries.applyOptions({ priceFormat });
+    candleSeries.setData(candles.map(bar));
+    volumeSeries.setData(candles.map(volumeBar));
+    chart.priceScale("right").applyOptions({ autoScale: true });
+    chart.timeScale().setVisibleLogicalRange({ from: candles.length - 150, to: candles.length + 8 });
+  } else {
+    for (const k of candles) if (!lastBar || k[0] >= lastBar.time) { candleSeries.update(bar(k)); volumeSeries.update(volumeBar(k)); }
+  }
+  let color = 0, pane = 0;
+  for (const indicator of r.indicators.filter(i => enabled.has(i.id))) {
+    const target = indicator.panel ? ++pane : 0;
+    indicator.lines.forEach((line, n) => {
+      const id = indicator.id + ":" + n, tint = COLORS[color++ % COLORS.length];
+      let series = indicatorSeries.get(id);
+      if (full) {
+        series = chart.addSeries(LW.LineSeries, { color: tint, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+          ...(indicator.panel ? { title: indicator.title } : { priceFormat }) }, target);
+        series.setData(line.map((v, i) => point(candles[i][0], v)));
+        indicatorSeries.set(id, series);
+      } else if (series) line.forEach((v, i) => { if (v !== null && candles[i][0] >= lastBar.time) series.update(point(candles[i][0], v)); });
+    });
+  }
+  lastBar = bar(candles[candles.length - 1]);
+  loaded = key;
+  legend(lastBar);
+
+  // уровни открытых позиций на графике
+  positionLines.forEach(line => candleSeries.removePriceLine(line));
+  positionLines = r.positions.filter(p => p.symbol === symbol).flatMap(p =>
+    [[p.open, "#8ea2ff", `${p.side === "buy" ? "BUY" : "SELL"} ${p.volume}`], [p.sl, "#ff7a90", "SL"], [p.tp, "#4ee59b", "TP"]]
+      .filter(([price]) => price)
+      .map(([price, tint, title]) => candleSeries.createPriceLine({ price, color: tint, title, lineStyle: LW.LineStyle.Dashed, lineWidth: 1 })));
+}
+
+$("inds").onpointerdown = e => {
+  const button = e.target.closest("[data-i]");
+  if (!button) return;
+  const id = button.dataset.i;
+  enabled.has(id) ? enabled.delete(id) : enabled.add(id);
+  button.classList.toggle("on");
+  reported.clear();
+  loaded = "";  // перерисовать с новым набором линий
+};
+
+for (const name of ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"]) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.className = name === timeframe ? "active" : "";
+  b.onclick = () => {
+    timeframe = name;
+    for (const other of $("tf").querySelectorAll("button")) other.classList.toggle("active", other === b);
+  };
+  $("tf").append(b);
+}
+
+$("findForm").onsubmit = async e => {
+  e.preventDefault();
+  const r = await pywebview.api.find($("find").value);
+  if (!r.ok) return toast(r.error);
+  if (!symbols.includes(r.symbol)) symbols.push(r.symbol);
+  symbol = r.symbol;
+  $("find").value = $("sl").value = $("tp").value = "";
+};
+
+$("watch").onpointerdown = e => {
+  const row = e.target.closest("[data-s]");
+  if (!row || row.dataset.s === symbol) return;
+  symbol = row.dataset.s;
+  $("title").textContent = symbol;
+  $("sl").value = $("tp").value = "";  // цены другого инструмента не переносим
+};
+
+document.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
+  if ($("sl").validity.badInput || $("tp").validity.badInput) return toast("Проверьте SL и TP");
+  const order = [symbol, b.dataset.side, $("volume").value, $("sl").value, $("tp").value];
+  if (!confirm(`${b.textContent} ${order[0]}, объем ${order[2]}?\nSL: ${order[3] ? `${order[3]} пипсов (−${cost(+order[3])})` : "нет"}\nTP: ${order[4] ? `${order[4]} пипсов (+${cost(+order[4])})` : "нет"}`)) return;
+  b.disabled = true;
+  try {
+    const r = await pywebview.api.order(...order);
+    toast(r.ok ? "Ордер исполнен" : r.error);
+  } finally { b.disabled = false; }
+});
+
+// pointerdown: таблица перерисовывается каждую секунду, обычный click может потеряться
+$("rows").onpointerdown = async e => {
+  const ticket = e.target.dataset.close;
+  if (!ticket || !confirm("Закрыть позицию?")) return;
+  const r = await pywebview.api.close(ticket);
+  toast(r.ok ? "Позиция закрыта" : r.error);
+};
+</script>
+</body>
+</html>
