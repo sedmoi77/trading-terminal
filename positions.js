@@ -173,7 +173,7 @@ chart.applyOptions(noWheel);
 let goal = null, lastFrame = 0;
 function glide(now) {
   if (!goal) return;
-  const range = scaleT.getVisibleLogicalRange(), k = 1 - Math.exp(-Math.min(now - lastFrame, 50) / 160);
+  const range = scaleT.getVisibleLogicalRange(), k = 1 - Math.exp(-Math.min(now - lastFrame, 50) / 105);
   lastFrame = now;
   const from = range.from + (goal.from - range.from) * k, to = range.to + (goal.to - range.to) * k;
   const done = Math.abs(goal.from - from) + Math.abs(goal.to - to) < (to - from) / 2000;
