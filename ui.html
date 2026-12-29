@@ -334,8 +334,11 @@ function draw(r, full, key, digits) {
     candleSeries.applyOptions({ priceFormat });
     candleSeries.setData(candles.map(bar));
     volumeSeries.setData(candles.map(volumeBar));
-    chart.priceScale("right").applyOptions({ autoScale: true });
-    chart.timeScale().setVisibleLogicalRange({ from: candles.length - 150, to: candles.length + 8 });
+    if (chart.chartViewKey !== key) {
+      chart.chartViewKey = key;
+      chart.priceScale("right").applyOptions({ autoScale: true });
+      chart.timeScale().setVisibleLogicalRange({ from: candles.length - 150, to: candles.length + 8 });
+    }
   } else {
     for (const k of candles) if (!lastBar || k[0] >= lastBar.time) { candleSeries.update(bar(k)); volumeSeries.update(volumeBar(k)); }
   }
