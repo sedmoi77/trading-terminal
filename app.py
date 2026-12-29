@@ -342,6 +342,18 @@ class Api:
                 return fail(f"Не изменено: {result.comment if result else mt5.last_error()}")
             return {"ok": True}
 
+    def history(self, symbol, timeframe):
+        if not self._connected:
+            return []
+        if mt5 is bybit:  # plain HTTP, no need to wait for the refresh cycle
+            rates = mt5.copy_rates_from_pos(symbol, TIMEFRAMES.get(timeframe, mt5.TIMEFRAME_M15), 0, BARS + WARMUP)
+        else:
+            with self._lock:
+                rates = mt5.copy_rates_from_pos(symbol, TIMEFRAMES.get(timeframe, mt5.TIMEFRAME_M15), 0, BARS + WARMUP)
+        return [] if rates is None else [
+            [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), float(r["tick_volume"])]
+            for r in rates[-BARS:]]
+
     def close(self, ticket):
         with self._lock:
             if blocked := self._trading_blocked():

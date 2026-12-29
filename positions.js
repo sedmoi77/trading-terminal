@@ -131,3 +131,18 @@ window.addEventListener("pointerup", async () => {
 window.addEventListener("pointercancel", endDrag);
 window.addEventListener("keydown", e => { if (e.key === "Escape") endDrag(); });
 renderTags();
+
+// draw the new chart right after a click
+let shownKey = "";
+setInterval(async () => {
+  const key = symbol + timeframe;
+  if (key === shownKey || $("app").classList.contains("hidden")) return;
+  shownKey = key;
+  if (loaded === key) return;
+  const row = [...$("watch").querySelectorAll("[data-s]")].find(el => el.dataset.s === symbol);
+  const digits = row ? (row.querySelector("span").textContent.split(".")[1] || "").length : 2;
+  const candles = await pywebview.api.history(symbol, timeframe);
+  if (key !== symbol + timeframe || loaded === key || !candles.length) return;
+  draw({ candles, indicators: [], positions: openPositions, orders: [] }, true, key, digits);
+  loaded = "";  // the next full refresh adds indicators and orders
+}, 50);

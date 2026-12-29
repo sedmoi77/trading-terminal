@@ -227,7 +227,7 @@ def positions_get(ticket=None):
                 type=POSITION_TYPE_BUY if item["side"] == "Buy" else POSITION_TYPE_SELL,
                 price_open=_number(item.get("avgPrice")), sl=_number(item.get("stopLoss")),
                 tp=_number(item.get("takeProfit")), profit=_number(item.get("unrealisedPnl"))))
-        cursor = result.get("nextPageCursor", "")
+        cursor = result.get("nextPageCursor", "") if len(result["list"]) >= 200 else ""
         if not cursor:
             break
     return [p for p in found if ticket is None or p.ticket == ticket]
@@ -249,7 +249,7 @@ def orders_get():
                 ticket=number, symbol=item["symbol"], volume_current=_number(item.get("leavesQty") or item.get("qty")),
                 type=ORDER_TYPE_BUY_LIMIT if item["side"] == "Buy" else ORDER_TYPE_SELL_LIMIT,
                 price_open=_number(item.get("price")), sl=_number(item.get("stopLoss")), tp=_number(item.get("takeProfit"))))
-        cursor = result.get("nextPageCursor", "")
+        cursor = result.get("nextPageCursor", "") if len(result["list"]) >= 50 else ""
         if not cursor:
             return found
 
