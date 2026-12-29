@@ -31,7 +31,7 @@ ENERGY = ["XTIUSD", "XBRUSD", "USOIL", "UKOIL", "WTI", "BRENT", "SPOTCRUDE", "SP
 
 # В .exe папка indicators лежит рядом с программой, чтобы ее можно было менять без пересборки
 HOME = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
-BARS = 700      # свечей истории на графике
+BARS = 3000     # свечей истории на графике
 WARMUP = 300    # дополнительная история для расчета индикаторов
 SETTINGS = HOME / "settings.json"  # цвета и рисунки; ключей и паролей здесь нет
 

@@ -191,7 +191,7 @@ $("chartWrap").addEventListener("wheel", e => {
     from = now.from + move; to = now.to + move;
   } else {
     const share = Math.min(1, Math.max(0, (e.clientX - $("chart").getBoundingClientRect().left) / scaleT.width()));
-    const next = Math.min(1500, Math.max(10, span * Math.exp(e.deltaY * unit * 0.0016)));
+    const next = Math.min(5000, Math.max(10, span * Math.exp(e.deltaY * unit * 0.0016)));
     from = now.from + (span - next) * share; to = from + next;
   }
   const idle = !goal;
@@ -225,3 +225,17 @@ candleSeries.update = next => {
   })(started);
 };
 loaded = "";
+
+// even total card, green long and red short
+document.head.insertAdjacentHTML("beforeend", `<style>
+  #positions { align-items: stretch; }
+  #total { position: static; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-width: 300px; }
+  .side { display: inline-block; min-width: 92px; padding: 2px 10px; border-radius: 8px; text-align: center; font-weight: 700; text-shadow: none; }
+  .side.long { background: #30d158; color: #04210c; }
+  .side.short { background: #ff453a; color: #fff; }
+</style>`);
+new MutationObserver(() => [...$("rows").rows].forEach(row => {
+  const cell = row.cells[1];
+  if (cell && !cell.querySelector(".side"))
+    cell.innerHTML = `<span class="side ${/\u043e\u043a\u0443\u043f\u043a/.test(cell.textContent) ? "long" : "short"}">${cell.innerHTML}</span>`;
+})).observe($("rows"), { childList: true });
