@@ -146,3 +146,23 @@ setInterval(async () => {
   draw({ candles, indicators: [], positions: openPositions, orders: [] }, true, key, digits);
   loaded = "";  // the next full refresh adds indicators and orders
 }, 50);
+
+// bottom panel: SL, TP and profit on the right, plus total profit
+document.head.insertAdjacentHTML("beforeend", `<style>
+  #positions { display: flex; gap: 18px; align-items: flex-start; }
+  #positions table { flex: 1; align-self: flex-start; }
+  #positions th:nth-child(5), #positions td:nth-child(5) { width: 36%; }
+  #total { position: sticky; top: 0; min-width: 260px; padding: 14px 20px; border-radius: 18px; background: #0008; border: 1px solid #ffffff2b; text-align: right; }
+  #total small { display: block; font-size: 13px; color: #fff; }
+  #total b { font-size: 34px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+</style>`);
+$("positions").insertAdjacentHTML("beforeend", '<div id="total"><small>\u041e\u0431\u0449\u0430\u044f \u043f\u0440\u0438\u0431\u044b\u043b\u044c</small><b></b></div>');
+function movePips(row) { if (row.cells.length === 9) row.insertBefore(row.cells[6], row.cells[4]); }
+movePips($("positions").querySelector("thead tr"));
+new MutationObserver(() => [...$("rows").rows].forEach(movePips)).observe($("rows"), { childList: true });
+setInterval(() => {
+  const sum = openPositions.reduce((all, p) => all + p.profit, 0), el = $("total").querySelector("b");
+  el.textContent = `${sum >= 0 ? "+" : "\u2212"}${money(Math.abs(sum))} ${currency}`;
+  el.style.color = sum >= 0 ? "#3dff8b" : "#ff5c5c";
+  el.style.textShadow = `0 0 18px ${sum >= 0 ? "#3dff8b88" : "#ff5c5c88"}`;
+}, 200);
