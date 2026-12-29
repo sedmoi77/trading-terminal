@@ -356,6 +356,9 @@ class Api:
             [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), float(r["tick_volume"])]
             for r in rates[-BARS:]]
 
+    def jserror(self, text):
+        bybit.log.info("UI %s", str(text)[:500])
+
     def close(self, ticket):
         with self._lock:
             if blocked := self._trading_blocked():

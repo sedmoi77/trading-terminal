@@ -239,3 +239,6 @@ new MutationObserver(() => [...$("rows").rows].forEach(row => {
   if (cell && !cell.querySelector(".side"))
     cell.innerHTML = `<span class="side ${/\u043e\u043a\u0443\u043f\u043a/.test(cell.textContent) ? "long" : "short"}">${cell.innerHTML}</span>`;
 })).observe($("rows"), { childList: true });
+
+window.addEventListener("error", e => pywebview.api.jserror(`${e.filename.split("/").pop()}:${e.lineno} ${e.message}`));
+window.addEventListener("unhandledrejection", e => pywebview.api.jserror(String(e.reason)));

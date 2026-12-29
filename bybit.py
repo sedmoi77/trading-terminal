@@ -316,3 +316,28 @@ def order_send(request):
         hint = ". Проверьте позиции перед повтором" if str(error).startswith("нет ответа") else ""
         return NS(retcode=-1, comment=f"{error}{hint}")
     return NS(retcode=TRADE_RETCODE_DONE, comment="")
+
+
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+log = logging.getLogger("terminal")
+log.setLevel(logging.INFO)
+_handler = RotatingFileHandler(Path(__file__).with_name("terminal.log"), maxBytes=500_000, backupCount=1, encoding="utf-8")
+_handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+log.addHandler(_handler)
+_logged_request = _request
+
+
+def _request(method, path, params=None, private=False):
+    start, error = time.perf_counter(), ""
+    try:
+        return _logged_request(method, path, params, private)
+    except Exception as e:
+        error = f"ERROR {e}"
+        raise
+    finally:
+        ms = round((time.perf_counter() - start) * 1000)
+        if error or method == "POST" or ms > 500:
+            log.info("%s %s %s ms %s", method, path, ms, error)
