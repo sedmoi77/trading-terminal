@@ -1,4 +1,5 @@
 """Торговый терминал: MetaTrader 5 или демо-счет Bybit (только Windows)."""
+import json
 import math
 import sys
 import threading
@@ -31,6 +32,7 @@ ENERGY = ["XTIUSD", "XBRUSD", "USOIL", "UKOIL", "WTI", "BRENT", "SPOTCRUDE", "SP
 HOME = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
 BARS = 2000     # свечей истории на графике
 WARMUP = 300    # дополнительная история для расчета индикаторов
+SETTINGS = HOME / "settings.json"  # цвета и рисунки; ключей и паролей здесь нет
 
 
 def indicators(rates, count):
@@ -81,6 +83,20 @@ class Api:
     def __init__(self):
         self._lock = threading.RLock()  # библиотеку MT5 вызываем из одного потока за раз
         self._connected = False
+
+    def load_settings(self):
+        try:
+            return json.loads(SETTINGS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def save_settings(self, settings):
+        with self._lock:
+            try:
+                SETTINGS.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
+            except OSError as error:
+                return fail(f"Настройки не сохранены: {error}")
+            return {"ok": True}
 
     def login(self, login, password, server):
         with self._lock:
@@ -192,8 +208,14 @@ class Api:
                     "sl": p.sl, "tp": p.tp, "pips": pips,
                 })
 
+            orders = [{
+                "ticket": str(o.ticket), "symbol": o.symbol,
+                "side": "buy" if o.type in (mt5.ORDER_TYPE_BUY_LIMIT, mt5.ORDER_TYPE_BUY_STOP) else "sell",
+                "volume": o.volume_current, "price": o.price_open, "sl": o.sl, "tp": o.tp,
+            } for o in (mt5.orders_get() or [])]
+
             return {
-                "ok": True, "indicators": [] if rates is None else indicators(rates, count), "quotes": quotes, "candles": candles, "positions": positions,
+                "ok": True, "orders": orders, "indicators": [] if rates is None else indicators(rates, count), "quotes": quotes, "candles": candles, "positions": positions,
                 "account": {
                     "balance": account.balance, "equity": account.equity,
                     "free": account.margin_free, "margin": account.margin, "currency": account.currency, "dev": mt5 is devmt5,
@@ -213,7 +235,9 @@ class Api:
 
     def _send(self, request, info):
         # filling_mode символа: 1 = разрешен FOK, 2 = разрешен IOC
-        if info.filling_mode & 1:
+        if request["action"] == mt5.TRADE_ACTION_PENDING:
+            request["type_filling"] = mt5.ORDER_FILLING_RETURN
+        elif info.filling_mode & 1:
             request["type_filling"] = mt5.ORDER_FILLING_FOK
         elif info.filling_mode & 2:
             request["type_filling"] = mt5.ORDER_FILLING_IOC
@@ -222,11 +246,11 @@ class Api:
         result = mt5.order_send(request)
         if result is None:
             return fail(f"Ордер не отправлен: {mt5.last_error()}")
-        if result.retcode != mt5.TRADE_RETCODE_DONE:
+        if result.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED):
             return fail(f"Отклонено ({result.retcode}): {result.comment}")
         return {"ok": True}
 
-    def order(self, symbol, side, volume, sl, tp):
+    def order(self, symbol, side, volume, sl, tp, limit=""):
         with self._lock:
             if blocked := self._trading_blocked():
                 return fail(blocked)
@@ -234,27 +258,46 @@ class Api:
             if not info or not tick or side not in ("buy", "sell"):
                 return fail("Инструмент недоступен")
             try:
-                volume, sl, tp = float(volume), float(sl or 0), float(tp or 0)
+                volume, sl, tp, limit = float(volume), float(sl or 0), float(tp or 0), float(limit or 0)
             except ValueError:
-                return fail("Объем, SL и TP должны быть числами")
-            if not all(map(math.isfinite, (volume, sl, tp))) or sl < 0 or tp < 0:
+                return fail("Объем, цена, SL и TP должны быть числами")
+            if not all(map(math.isfinite, (volume, sl, tp, limit))) or sl < 0 or tp < 0 or limit < 0:
                 return fail("Некорректное число")
             steps = volume / info.volume_step
             if not info.volume_min <= volume <= info.volume_max or abs(steps - round(steps)) > 1e-6:
                 return fail(f"Объем: от {info.volume_min} до {info.volume_max}, шаг {info.volume_step}")
             buy = side == "buy"
-            # sl и tp приходят в пипсах от цены входа, 0 означает "не задан"
+            # sl и tp приходят в пипсах от цены входа, 0 означает "не задан"; limit = 0: ордер по рынку
             price, sign, pip = tick.ask if buy else tick.bid, 1 if buy else -1, pip_size(info)
+            if limit:
+                limit = round(limit, info.digits)
+                if (price - limit) * sign <= 0:  # иначе ордер исполнился бы сразу по рынку
+                    return fail(f"Лимитная цена должна быть {'ниже' if buy else 'выше'} текущей {price}")
+                price = limit
             sl_price = round(price - sign * sl * pip, info.digits) if sl else 0.0
             tp_price = round(price + sign * tp * pip, info.digits) if tp else 0.0
             if (sl and sl_price <= 0) or (tp and tp_price <= 0):
                 return fail("Слишком большое расстояние в пипсах")
+            if limit:
+                action, kind = mt5.TRADE_ACTION_PENDING, mt5.ORDER_TYPE_BUY_LIMIT if buy else mt5.ORDER_TYPE_SELL_LIMIT
+            else:
+                action, kind = mt5.TRADE_ACTION_DEAL, mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL
             return self._send({
-                "action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": volume,
-                "type": mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL,
+                "action": action, "symbol": symbol, "volume": volume,
+                "type": kind,
                 "price": price, "sl": sl_price, "tp": tp_price,
                 "deviation": 20, "magic": MAGIC, "type_time": mt5.ORDER_TIME_GTC,
             }, info)
+
+    def cancel(self, ticket):
+        """Отмена лимитного ордера."""
+        with self._lock:
+            if blocked := self._trading_blocked():
+                return fail(blocked)
+            result = mt5.order_send({"action": mt5.TRADE_ACTION_REMOVE, "order": int(ticket)})
+            if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
+                return fail(f"Не отменен: {result.comment if result else mt5.last_error()}")
+            return {"ok": True}
 
     def close(self, ticket):
         with self._lock:

@@ -21,6 +21,13 @@
   .primary { background: #4c6fffcc; font-weight: 600; }
   #app { height: 100%; padding: 14px; display: grid; gap: 14px; grid-template: 56px 1fr 150px / 190px 1fr 210px; }
   .hidden { display: none !important; }
+  #tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; align-items: center; }
+  #tools button { padding: 3px 10px; font-size: 12px; } #tools button.active { background: #ffffff40; }
+  #tools label { font-size: 12px; display: flex; align-items: center; gap: 4px; }
+  #tools input[type=color] { width: 28px; height: 22px; padding: 0; border-radius: 6px; }
+  #draw { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+  #draw.on { pointer-events: auto; cursor: crosshair; }
+  #trade select { width: 100%; } #trade option { color: #000; }
   header { grid-column: 1 / -1; display: flex; align-items: center; gap: 26px; padding: 0 20px; }
   .dots { display: flex; gap: 8px; } .dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
   .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
@@ -85,9 +92,22 @@
   <main class="glass" id="chartBox">
     <div id="tf"><span id="title"></span></div>
     <div id="inds"></div>
-    <div id="chartWrap"><div id="chart"></div><div id="legend"></div></div>
+    <div id="tools">
+      <button data-tool="hline">— Уровень</button><button data-tool="trend">╱ Линия</button>
+      <button data-tool="rect">▭ Зона</button><button data-tool="fib">Фибо</button>
+      <button id="undo">Отменить</button><button id="wipe">Стереть все</button>
+      <label style="margin-left:auto">Рост <input type="color" data-color="up"></label>
+      <label>Падение <input type="color" data-color="down"></label>
+      <label>Фон <input type="color" data-color="background"></label>
+      <label>Сетка <input type="color" data-color="grid"></label>
+      <button id="resetColors">Сброс цветов</button>
+    </div>
+    <div id="chartWrap"><div id="chart"></div><svg id="draw"></svg><div id="legend"></div></div>
   </main>
   <aside class="glass" id="trade">
+    <label class="muted">Тип ордера</label>
+    <select id="kind"><option value="market">По рынку</option><option value="limit">Лимитный</option></select>
+    <input id="price" type="number" step="any" min="0" class="hidden" placeholder="Цена лимитного ордера">
     <label class="muted">Объем (MT5: лоты, Bybit: монеты)</label><input id="volume" value="0.01" type="number" step="0.01" min="0">
     <label class="muted">Stop Loss, пипсы</label><input id="sl" type="number" step="1" min="0" placeholder="не задан">
     <small class="muted" id="slHint"></small>
@@ -122,6 +142,7 @@ function enter(r) {
   if (!r.ok) return toast(r.error);
   $("pass").value = "";
   symbols = r.symbols; symbol = symbols[0] || "";
+  $("price").value = ""; $("kind").value = "market"; $("price").classList.add("hidden");
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
   loaded = volumeFor = "";
   loop(++session);
@@ -171,6 +192,11 @@ function hints() {
   $("pipHint").textContent = cost(1) ? `1 пипс = ${quote.pip} цены = ${cost(1)}` : "";
 }
 ["volume", "sl", "tp"].forEach(id => $(id).oninput = hints);
+$("kind").onchange = () => {
+  const limit = $("kind").value === "limit";
+  $("price").classList.toggle("hidden", !limit);
+  if (limit && quote) $("price").value = quote.bid.toFixed(quote.digits);  // дальше цену правит человек
+};
 
 async function refresh(id) {
   const asked = symbol + timeframe, full = loaded !== asked;
@@ -190,7 +216,11 @@ async function refresh(id) {
     `<tr><td>${esc(p.symbol)}</td><td>${p.side === "buy" ? "Покупка" : "Продажа"}</td><td>${p.volume}</td><td>${p.open}</td>
      <td>${p.sl || "—"}</td><td>${p.tp || "—"}</td><td>${p.pips === null ? "—" : p.pips.toFixed(1)}</td><td class="${p.profit >= 0 ? "up" : "down"}">${money(p.profit)}</td>
      <td><button data-close="${esc(p.ticket)}">Закрыть</button></td></tr>`).join("")
-    || `<tr><td colspan="9" class="muted">Открытых позиций нет</td></tr>`;
+    + r.orders.map(o =>
+    `<tr class="muted"><td>${esc(o.symbol)}</td><td>Лимит: ${o.side === "buy" ? "покупка" : "продажа"}</td><td>${o.volume}</td><td>${o.price}</td>
+     <td>${o.sl || "—"}</td><td>${o.tp || "—"}</td><td>—</td><td>ждет цену</td>
+     <td><button data-cancel="${esc(o.ticket)}">Отменить</button></td></tr>`).join("")
+    || `<tr><td colspan="9" class="muted">Позиций и ордеров нет</td></tr>`;
   $("inds").innerHTML = r.indicators.map(i =>
     `<button data-i="${esc(i.id)}" class="${enabled.has(i.id) ? "on" : ""}">${esc(i.title)}${i.error ? " ⚠" : ""}</button>`).join("");
   for (const i of r.indicators) if (i.error && enabled.has(i.id) && !reported.has(i.error)) { reported.add(i.error); toast(i.error); }
@@ -220,7 +250,7 @@ volumeSeries.priceScale().applyOptions({ scaleMargins: { top: .85, bottom: 0 } }
 let loaded = "", lastBar = null, indicatorSeries = new Map(), positionLines = [], precision = 5;
 
 const bar = ([time, open, high, low, close]) => ({ time, open, high, low, close });
-const volumeBar = k => ({ time: k[0], value: k[5], color: k[4] >= k[1] ? "#4ee59b55" : "#ff7a9055" });
+const volumeBar = k => ({ time: k[0], value: k[5], color: (k[4] >= k[1] ? colors.up : colors.down) + "55" });
 const point = (time, value) => value === null ? { time } : { time, value };
 
 function legend(k) {
@@ -230,6 +260,7 @@ chart.subscribeCrosshairMove(p => legend(p.seriesData.get(candleSeries) || lastB
 
 function draw(r, full, key, digits) {
   const candles = r.candles;
+  barTimes = full ? candles.map(k => k[0]) : [...new Set([...barTimes, ...candles.map(k => k[0])])];
   if (!candles.length) {  // истории еще нет: очищаем, чтобы не остался чужой график
     if (full) { candleSeries.setData([]); volumeSeries.setData([]); lastBar = null; legend(); }
     return;
@@ -272,7 +303,9 @@ function draw(r, full, key, digits) {
   positionLines = r.positions.filter(p => p.symbol === symbol).flatMap(p =>
     [[p.open, "#8ea2ff", `${p.side === "buy" ? "BUY" : "SELL"} ${p.volume}`], [p.sl, "#ff7a90", "SL"], [p.tp, "#4ee59b", "TP"]]
       .filter(([price]) => price)
-      .map(([price, tint, title]) => candleSeries.createPriceLine({ price, color: tint, title, lineStyle: LW.LineStyle.Dashed, lineWidth: 1 })));
+      .map(([price, tint, title]) => candleSeries.createPriceLine({ price, color: tint, title, lineStyle: LW.LineStyle.Dashed, lineWidth: 1 })))
+    .concat(r.orders.filter(o => o.symbol === symbol).map(o => candleSeries.createPriceLine(
+      { price: o.price, color: "#ffd166", title: `LIMIT ${o.side === "buy" ? "BUY" : "SELL"} ${o.volume}`, lineStyle: LW.LineStyle.Dotted, lineWidth: 1 })));
 }
 
 $("inds").onpointerdown = e => {
@@ -284,6 +317,112 @@ $("inds").onpointerdown = e => {
   reported.clear();
   loaded = "";  // перерисовать с новым набором линий
 };
+
+// ---------- цвета и рисунки (сохраняются в settings.json) ----------
+const DEFAULT_COLORS = { up: "#4ee59b", down: "#ff7a90", background: "#161a33", grid: "#2a2f48" };
+let colors = { ...DEFAULT_COLORS }, customBackground = false, drawings = {}, tool = "", pending = null, mouse = null, barTimes = [];
+
+const save = async () => {
+  const r = await pywebview.api.save_settings({ colors, customBackground, drawings });
+  if (!r.ok) toast(r.error);
+};
+function applyColors() {
+  candleSeries.applyOptions({ upColor: colors.up, downColor: colors.down, wickUpColor: colors.up, wickDownColor: colors.down });
+  chart.applyOptions({
+    layout: { background: { color: customBackground ? colors.background : "transparent" } },
+    grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+  });
+  document.querySelectorAll("[data-color]").forEach(i => i.value = colors[i.dataset.color]);
+  loaded = "";  // перекрасить объемы
+}
+document.querySelectorAll("[data-color]").forEach(input => input.onchange = () => {
+  colors[input.dataset.color] = input.value;
+  if (input.dataset.color === "background") customBackground = true;
+  applyColors(); save();
+});
+$("resetColors").onclick = () => { colors = { ...DEFAULT_COLORS }; customBackground = false; applyColors(); save(); };
+window.addEventListener("pywebviewready", async () => {
+  const s = await pywebview.api.load_settings();
+  colors = { ...DEFAULT_COLORS, ...s.colors }; customBackground = !!s.customBackground; drawings = s.drawings || {};
+  applyColors();
+});
+
+// точка рисунка хранится как время и цена, поэтому остается на месте при смене таймфрейма
+const barStep = () => barTimes.length > 1 ? barTimes[barTimes.length - 1] - barTimes[barTimes.length - 2] : 60;
+function toLogical(time) {
+  const n = barTimes.length;
+  if (time >= barTimes[n - 1]) return n - 1 + (time - barTimes[n - 1]) / barStep();
+  if (time <= barTimes[0]) return (time - barTimes[0]) / barStep();
+  let low = 0, high = n - 1;
+  while (high - low > 1) { const mid = (low + high) >> 1; barTimes[mid] <= time ? low = mid : high = mid; }
+  return low + (time - barTimes[low]) / (barTimes[high] - barTimes[low]);
+}
+function toTime(logical) {
+  const n = barTimes.length, i = Math.floor(logical);
+  if (i < 0) return barTimes[0] + logical * barStep();
+  if (i >= n - 1) return barTimes[n - 1] + (logical - n + 1) * barStep();
+  return barTimes[i] + (logical - i) * (barTimes[i + 1] - barTimes[i]);
+}
+function toX(time) {  // библиотека считает координаты только для целых номеров свечей
+  const logical = toLogical(time), i = Math.floor(logical), scale = chart.timeScale();
+  const a = scale.logicalToCoordinate(i), b = scale.logicalToCoordinate(i + 1);
+  return a === null || b === null ? null : a + (b - a) * (logical - i);
+}
+function pointAt(event) {
+  const box = $("draw").getBoundingClientRect(), x = event.clientX - box.left, scale = chart.timeScale();
+  const i = scale.coordinateToLogical(x), at = i === null ? null : scale.logicalToCoordinate(i);
+  const price = candleSeries.coordinateToPrice(event.clientY - box.top);
+  if (at === null || price === null || !barTimes.length) return null;
+  const width = scale.logicalToCoordinate(i + 1) - at;
+  return { time: toTime(i + (width ? (x - at) / width : 0)), price };
+}
+
+const FIB = [0, .236, .382, .5, .618, .786, 1];
+function shape(d) {
+  const width = chart.timeScale().width(), y = p => candleSeries.priceToCoordinate(p);
+  const line = (x1, y1, x2, y2, tint = "#ffd166") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${tint}" stroke-width="1.5"/>`;
+  if (d.type === "hline") return line(0, y(d.a.price), width, y(d.a.price));
+  const x1 = toX(d.a.time), x2 = toX(d.b.time), y1 = y(d.a.price), y2 = y(d.b.price);
+  if ([x1, x2, y1, y2].includes(null)) return "";
+  if (d.type === "trend") return line(x1, y1, x2, y2);
+  if (d.type === "rect") return `<rect x="${Math.min(x1, x2)}" y="${Math.min(y1, y2)}" width="${Math.abs(x2 - x1)}" height="${Math.abs(y2 - y1)}" fill="#8ea2ff33" stroke="#8ea2ff"/>`;
+  return FIB.map(level => {
+    const price = d.b.price + (d.a.price - d.b.price) * level, at = y(price);
+    return line(Math.min(x1, x2), at, Math.max(x1, x2), at, "#c792ff") +
+      `<text x="${Math.max(x1, x2) + 4}" y="${at + 4}" fill="#c792ff" font-size="11">${level} (${price.toFixed(precision)})</text>`;
+  }).join("");
+}
+let drawn = "";
+(function paint() {
+  requestAnimationFrame(paint);
+  if (!symbol || !barTimes.length || loaded !== symbol + timeframe) { $("draw").innerHTML = drawn = ""; return; }
+  const svg = $("draw");
+  svg.setAttribute("width", chart.timeScale().width());
+  svg.setAttribute("height", chart.panes()[0].getHeight());
+  const list = [...(drawings[symbol] || [])];
+  if (pending && mouse) list.push({ type: tool, a: pending, b: mouse });
+  const html = list.map(shape).join("");
+  if (html !== drawn) svg.innerHTML = drawn = html;
+})();
+
+function setTool(name) {
+  tool = name; pending = null;
+  $("draw").classList.toggle("on", !!tool);
+  document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("active", b.dataset.tool === tool));
+}
+document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(tool === b.dataset.tool ? "" : b.dataset.tool));
+$("draw").onpointermove = e => mouse = pointAt(e);
+$("draw").onpointerdown = e => {
+  const at = pointAt(e);
+  if (!at) return;
+  if (tool !== "hline" && !pending) { pending = at; mouse = at; return; }  // нужен второй щелчок
+  (drawings[symbol] ||= []).push(tool === "hline" ? { type: tool, a: at } : { type: tool, a: pending, b: at });
+  setTool("");
+  save();
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape") setTool(""); });
+$("undo").onclick = () => { if (pending) return setTool(""); (drawings[symbol] || []).pop(); save(); };
+$("wipe").onclick = () => { if (confirm(`Стереть все рисунки на ${symbol}?`)) { delete drawings[symbol]; setTool(""); save(); } };
 
 for (const name of ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"]) {
   const b = document.createElement("button");
@@ -302,7 +441,7 @@ $("findForm").onsubmit = async e => {
   if (!r.ok) return toast(r.error);
   if (!symbols.includes(r.symbol)) symbols.push(r.symbol);
   symbol = r.symbol;
-  $("find").value = $("sl").value = $("tp").value = "";
+  $("find").value = $("sl").value = $("tp").value = $("price").value = "";
 };
 
 $("watch").onpointerdown = e => {
@@ -310,22 +449,31 @@ $("watch").onpointerdown = e => {
   if (!row || row.dataset.s === symbol) return;
   symbol = row.dataset.s;
   $("title").textContent = symbol;
-  $("sl").value = $("tp").value = "";  // цены другого инструмента не переносим
+  $("sl").value = $("tp").value = $("price").value = "";  // цены другого инструмента не переносим
+  pending = null;
 };
 
 document.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
   if ($("sl").validity.badInput || $("tp").validity.badInput) return toast("Проверьте SL и TP");
-  const order = [symbol, b.dataset.side, $("volume").value, $("sl").value, $("tp").value];
-  if (!confirm(`${b.textContent} ${order[0]}, объем ${order[2]}?\nSL: ${order[3] ? `${order[3]} пипсов (−${cost(+order[3])})` : "нет"}\nTP: ${order[4] ? `${order[4]} пипсов (+${cost(+order[4])})` : "нет"}`)) return;
+  const limit = $("kind").value === "limit" ? $("price").value : "";
+  if ($("kind").value === "limit" && !(+limit > 0)) return toast("Укажите цену лимитного ордера");
+  const order = [symbol, b.dataset.side, $("volume").value, $("sl").value, $("tp").value, limit];
+  if (!confirm(`${b.textContent} ${order[0]}, объем ${order[2]}, ${limit ? "лимит по " + limit : "по рынку"}?\nSL: ${order[3] ? `${order[3]} пипсов (−${cost(+order[3])})` : "нет"}\nTP: ${order[4] ? `${order[4]} пипсов (+${cost(+order[4])})` : "нет"}`)) return;
   b.disabled = true;
   try {
     const r = await pywebview.api.order(...order);
-    toast(r.ok ? "Ордер исполнен" : r.error);
+    toast(r.ok ? (limit ? "Лимитный ордер выставлен" : "Ордер исполнен") : r.error);
   } finally { b.disabled = false; }
 });
 
 // pointerdown: таблица перерисовывается каждую секунду, обычный click может потеряться
 $("rows").onpointerdown = async e => {
+  const cancel = e.target.dataset.cancel;
+  if (cancel) {
+    if (!confirm("Отменить лимитный ордер?")) return;
+    const r = await pywebview.api.cancel(cancel);
+    return toast(r.ok ? "Ордер отменен" : r.error);
+  }
   const ticket = e.target.dataset.close;
   if (!ticket || !confirm("Закрыть позицию?")) return;
   const r = await pywebview.api.close(ticket);

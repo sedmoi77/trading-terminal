@@ -17,11 +17,14 @@ PRIVATE = "https://api-demo.bybit.com"  # демо-счет; не менять �
 RECV_WINDOW = "5000"
 DEFAULT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XAUUSDT", "CLUSDT", "NATGASUSDT"]
 
+ALIASES = {"CL": "CL нефть oil WTI USO", "NATGAS": "NATGAS газ gas"}  # чтобы находились поиском
+
 _session = requests.Session()
 _key = _secret = ""
 _offset = 0  # разница часов сервера и компьютера, мс
 _error = (1, "ok")
 _instruments, _tickers, _tickers_at, _tickets = {}, {}, 0.0, {}
+_orders = {}  # номер в терминале -> (orderId, symbol)
 _intervals = {}
 
 
@@ -79,7 +82,7 @@ def _load_instruments():
             digits = len(tick.rstrip("0").split(".")[1]) if "." in tick else 0
             step = float(tick)
             _instruments[item["symbol"]] = NS(
-                name=item["symbol"], description=item.get("baseCoin", ""), digits=digits, point=step,
+                name=item["symbol"], description=ALIASES.get(item.get("baseCoin"), item.get("baseCoin", "")), digits=digits, point=step,
                 pip=step,  # 1 "пипс" на Bybit = один шаг цены
                 trade_tick_size=step, trade_tick_value=step,  # объем задается в монетах
                 volume_min=float(lot["minOrderQty"]), volume_step=float(lot["qtyStep"]),
@@ -112,6 +115,7 @@ def shutdown():
     _tickers_at = 0.0
     _tickers.clear()
     _tickets.clear()
+    _orders.clear()
 
 
 def last_error():
@@ -206,14 +210,46 @@ def positions_get(ticket=None):
     return [p for p in found if ticket is None or p.ticket == ticket]
 
 
+def orders_get():
+    """Открытые лимитные ордера. Ошибка связи поднимается наверх, как в positions_get."""
+    found, cursor = [], ""
+    known = {order_id: number for number, (order_id, _) in _orders.items()}
+    while True:
+        result = _request("GET", "/v5/order/realtime", {"category": "linear", "settleCoin": "USDT", "openOnly": 0,
+                                                        "limit": 50, **({"cursor": cursor} if cursor else {})}, private=True)
+        for item in result["list"]:
+            if item.get("orderType") != "Limit" or item.get("stopOrderType") or item.get("orderStatus") not in ("New", "PartiallyFilled"):
+                continue
+            number = known.get(item["orderId"]) or len(_orders) + 1
+            _orders[number] = (item["orderId"], item["symbol"])
+            found.append(NS(
+                ticket=number, symbol=item["symbol"], volume_current=_number(item.get("leavesQty") or item.get("qty")),
+                type=ORDER_TYPE_BUY_LIMIT if item["side"] == "Buy" else ORDER_TYPE_SELL_LIMIT,
+                price_open=_number(item.get("price")), sl=_number(item.get("stopLoss")), tp=_number(item.get("takeProfit"))))
+        cursor = result.get("nextPageCursor", "")
+        if not cursor:
+            return found
+
+
 def order_send(request):
+    if request["action"] == TRADE_ACTION_REMOVE:
+        if request["order"] not in _orders:
+            return NS(retcode=-1, comment="Ордер уже закрыт")
+        order_id, symbol = _orders[request["order"]]
+        try:
+            _request("POST", "/v5/order/cancel", {"category": "linear", "symbol": symbol, "orderId": order_id}, private=True)
+        except BybitError as error:
+            return NS(retcode=-1, comment=str(error))
+        return NS(retcode=TRADE_RETCODE_DONE, comment="")
     info = _instruments[request["symbol"]]
     decimals = len(f"{info.volume_step:.10f}".rstrip("0").split(".")[1])
     order = {
         "category": "linear", "symbol": info.name, "orderType": "Market",
-        "side": "Buy" if request["type"] == ORDER_TYPE_BUY else "Sell",
+        "side": "Buy" if request["type"] in (ORDER_TYPE_BUY, ORDER_TYPE_BUY_LIMIT) else "Sell",
         "qty": f"{request['volume']:.{decimals}f}",
     }
+    if request["action"] == TRADE_ACTION_PENDING:
+        order.update(orderType="Limit", price=f"{request['price']:.{info.digits}f}", timeInForce="GTC")
     try:
         if "position" in request:  # закрытие: только уменьшает позицию
             opened = positions_get(ticket=request["position"])

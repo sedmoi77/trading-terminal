@@ -13,7 +13,7 @@ START_BALANCE = 1_000.0
 LEVERAGE = 100     # плечо 1:100
 STOP_OUT = 0.5     # уровень маржи, при котором брокер закрывает позиции сам
 
-_positions, _balance, _ticket, _seconds = [], START_BALANCE, 0, {}
+_positions, _pending, _balance, _ticket, _seconds = [], [], START_BALANCE, 0, {}
 
 
 def setup(real, balance=START_BALANCE):
@@ -23,6 +23,7 @@ def setup(real, balance=START_BALANCE):
     for name, seconds in dict(M1=60, M5=300, M15=900, M30=1800, H1=3600, H4=14400, D1=86400, W1=604800).items():
         _seconds[getattr(real, "TIMEFRAME_" + name)] = seconds
     _positions.clear()
+    _pending.clear()
     _balance, _ticket = balance, 0
 
 
@@ -97,7 +98,25 @@ def _stop_out():
         _remove(min(_positions, key=_profit))
 
 
+def _fill_pending():
+    """Исполняет лимитные ордера, до цены которых дошел рынок (проверяется раз в секунду)."""
+    for o in list(_pending):
+        tick, buy = symbol_info_tick(o.symbol), o.type == ORDER_TYPE_BUY_LIMIT
+        if (tick.ask <= o.price_open) if buy else (tick.bid >= o.price_open):
+            _pending.remove(o)
+            if _margin(o.symbol, o.volume_current, o.price_open) <= account_info().margin_free:
+                _positions.append(NS(ticket=o.ticket, symbol=o.symbol, volume=o.volume_current,
+                                     type=POSITION_TYPE_BUY if buy else POSITION_TYPE_SELL,
+                                     price_open=o.price_open, sl=o.sl, tp=o.tp, profit=0.0))
+
+
+def orders_get():
+    _fill_pending()
+    return list(_pending)
+
+
 def positions_get(ticket=None):
+    _fill_pending()
     for p in list(_positions):  # срабатывание SL и TP (проверяется раз в секунду)
         tick = symbol_info_tick(p.symbol)
         buy = p.type == POSITION_TYPE_BUY
@@ -120,18 +139,28 @@ def account_info():
 
 def order_send(request):
     global _ticket
+    if request["action"] == TRADE_ACTION_REMOVE:
+        for o in list(_pending):
+            if o.ticket == request["order"]:
+                _pending.remove(o)
+                return NS(retcode=TRADE_RETCODE_DONE, comment="")
+        return NS(retcode=10013, comment="Ордер уже закрыт")
     if "position" in request:
         for p in list(_positions):
             if p.ticket == request["position"]:
                 _remove(p)
     else:
         price, sl, tp = request["price"], request["sl"], request["tp"]
-        sign = 1 if request["type"] == ORDER_TYPE_BUY else -1
+        sign = 1 if request["type"] in (ORDER_TYPE_BUY, ORDER_TYPE_BUY_LIMIT) else -1
         if (sl and (price - sl) * sign <= 0) or (tp and (tp - price) * sign <= 0):
             return NS(retcode=10016, comment="Неверные SL или TP")
         if _margin(request["symbol"], request["volume"], price) > account_info().margin_free:
             return NS(retcode=10019, comment="Недостаточно средств")
         _ticket += 1
+        if request["action"] == TRADE_ACTION_PENDING:
+            _pending.append(NS(ticket=_ticket, symbol=request["symbol"], volume_current=request["volume"],
+                               type=request["type"], price_open=price, sl=sl, tp=tp))
+            return NS(retcode=TRADE_RETCODE_DONE, comment="")
         _positions.append(NS(ticket=_ticket, symbol=request["symbol"], volume=request["volume"],
                              type=POSITION_TYPE_BUY if sign == 1 else POSITION_TYPE_BUY + 1,
                              price_open=price, sl=sl, tp=tp, profit=0.0))
