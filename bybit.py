@@ -150,7 +150,25 @@ def symbol_info_tick(symbol):
     return _tickers.get(symbol)
 
 
+_history = {}
+
+
 def copy_rates_from_pos(symbol, timeframe, start, count):
+    old = _history.get((symbol, timeframe))
+    if start == 0 and old and len(old) >= count:
+        new = _load_rates(symbol, timeframe, 0, 200)
+        if not new:
+            return None
+        if new[0]["time"] <= old[-1]["time"]:  # no gap
+            old[:] = ([r for r in old if r["time"] < new[0]["time"]] + new)[-len(old):]
+            return old[-count:]
+    rows = _load_rates(symbol, timeframe, start, count)
+    if start == 0 and rows:
+        _history[(symbol, timeframe)] = rows
+    return rows and rows[:]
+
+
+def _load_rates(symbol, timeframe, start, count):
     """Свечи от старых к новым. Bybit отдает не больше 1000 за запрос."""
     global _error
     rows, end, need = [], None, start + count

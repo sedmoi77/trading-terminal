@@ -280,8 +280,9 @@ async function refresh(id) {
 
 async function loop(id) {
   while (id === session) {
+    const was = symbol + timeframe;
     try { await refresh(id); } catch (e) { toast(String(e)); }
-    await new Promise(done => setTimeout(done, 1000));
+    for (let i = 0; i < 10 && was === symbol + timeframe; i++) await new Promise(done => setTimeout(done, 100));
   }
 }
 
