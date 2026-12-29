@@ -1,6 +1,8 @@
 // Карточки позиций на графике: прибыль, перетаскивание TP и SL
 let openPositions = [], posDrag = null;
-const posTags = new Map();
+const posTags = new Map(), posWait = new Map();
+const posView = p => p && { ...p, ...posWait.get(p.ticket) };
+chart.applyOptions({ layout: { fontFamily: "'Segoe UI', sans-serif" } });
 
 document.head.insertAdjacentHTML("beforeend", `<style>
   #pos { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
@@ -37,7 +39,7 @@ function renderTags() {
   const used = new Set(), edge = chart.priceScale("right").width() + 10;
   const put = (key, ...args) => { used.add(key); tag(key, ...args); };
   const mine = cfg.showPositions ? openPositions.filter(p => p.symbol === symbol) : [];
-  mine.forEach((p, n) => {
+  mine.map(posView).forEach((p, n) => {
     const shift = edge + n * 14;
     const profit = `<em class="${p.profit >= 0 ? "plus" : "minus"}">${p.profit >= 0 ? "+" : "−"}${money(Math.abs(p.profit))} ${currency}</em>`;
     put(`${p.ticket}:open`, p.open, "#0a84ff",
@@ -55,7 +57,10 @@ function renderTags() {
 }
 
 async function setLevels(p, sl, tp) {
-  const r = await pywebview.api.modify(p.ticket, sl, tp);
+  posWait.set(p.ticket, { sl, tp });
+  toast('\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u044e\u2026');
+  const r = await pywebview.api.modify(p.ticket, sl, tp).finally(() => posWait.delete(p.ticket));
+  if (r.ok) Object.assign(openPositions.find(q => q.ticket === p.ticket) || {}, { sl, tp });
   toast(r.ok ? "SL / TP изменены" : r.error);
 }
 
@@ -68,7 +73,7 @@ $("pos").onpointerdown = async e => {
   const el = e.target.closest(".tag");
   if (!el || e.button) return;
   e.stopPropagation();
-  const [ticket, kind] = el.dataset.key.split(":"), p = openPositions.find(q => q.ticket === ticket);
+  const [ticket, kind] = el.dataset.key.split(":"), p = posView(openPositions.find(q => q.ticket === ticket));
   if (!p) return;
   const act = e.target.dataset.act;
   if (act === "close") {

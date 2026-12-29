@@ -172,8 +172,13 @@ def copy_rates_from_pos(symbol, timeframe, start, count):
              "close": float(r[4]), "tick_volume": float(r[5])} for r in reversed(rows[start:need])]
 
 
+_cache = [None, 0.0, None]
+
+
 def _wallet():
-    return _request("GET", "/v5/account/wallet-balance", {"accountType": "UNIFIED"}, private=True)["list"][0]
+    if _cache[0] != _key or time.monotonic() - _cache[1] > 5:
+        _cache[:] = _key, time.monotonic(), _request("GET", "/v5/account/wallet-balance", {"accountType": "UNIFIED"}, private=True)["list"][0]
+    return _cache[2]
 
 
 def account_info():
