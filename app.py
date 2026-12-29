@@ -399,7 +399,7 @@ if __name__ == "__main__":
     api = Api()
     webview.create_window(
         "Trading Terminal", str(Path(__file__).with_name("ui.html")),
-        js_api=api, width=1280, height=800, min_size=(1000, 650),
+        js_api=api, width=1280, height=800, min_size=(1000, 650), maximized=True,
     )
     webview.start()
     api.logout()

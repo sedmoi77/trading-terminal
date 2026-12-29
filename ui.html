@@ -235,7 +235,7 @@ function hints() {
   if (quote && quote.name === symbol && volumeFor !== symbol) {  // свой минимум и шаг у каждого инструмента
     volumeFor = symbol;
     $("volume").step = quote.volume_step;
-    $("volume").value = quote.volume_min;
+    $("volume").value = +Math.max(quote.volume_min, Math.ceil(5.2 / quote.bid / quote.volume_step) * quote.volume_step).toFixed(8);
   }
   for (const [id, sign] of [["sl", "−"], ["tp", "+"]]) $(id + "Hint").textContent = +$(id).value > 0 && cost(1) ? `${sign}${cost(+$(id).value)}` : "";
   $("pipHint").textContent = cost(1) ? `1 пипс = ${quote.pip} цены = ${cost(1)}` : "";
@@ -443,6 +443,6 @@ $("rows").onpointerdown = async e => {
 </script>
 <script src="tools.js"></script>
 <script src="positions.js"></script>
-<script src="favorites.js"></script><script src="icons.js"></script><script src="quick.js"></script>
+<script src="favorites.js"></script><script src="icons.js"></script><script src="rows.js"></script><script src="quick.js"></script>
 </body>
 </html>
