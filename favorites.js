@@ -68,3 +68,11 @@ setInterval(async () => {
   }
   drawSide();
 }, 300);
+
+// the favourites tab lists only starred instruments, even the one on the chart
+function hideOthers() {
+  if (favSession !== session) return;
+  for (const row of $("watch").querySelectorAll("[data-s]")) row.style.display = favs.has(row.dataset.s) ? "" : "none";
+}
+new MutationObserver(hideOthers).observe($("watch"), { childList: true });
+for (const id of ["star", "catalog"]) $(id).addEventListener("click", hideOthers);
