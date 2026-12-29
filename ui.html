@@ -21,12 +21,31 @@
   .primary { background: #4c6fffcc; font-weight: 600; }
   #app { height: 100%; padding: 14px; display: grid; gap: 14px; grid-template: 56px 1fr 150px / 190px 1fr 210px; }
   .hidden { display: none !important; }
-  #tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; align-items: center; }
-  #tools button { padding: 3px 10px; font-size: 12px; } #tools button.active { background: #ffffff40; }
-  #tools label { font-size: 12px; display: flex; align-items: center; gap: 4px; }
-  #tools input[type=color] { width: 28px; height: 22px; padding: 0; border-radius: 6px; }
-  #draw { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+  #draw { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: hidden; user-select: none; }
   #draw.on { pointer-events: auto; cursor: crosshair; }
+  #draw .grab * { pointer-events: visiblePainted; cursor: move; }
+  #chartRow { flex: 1; min-height: 0; display: flex; gap: 8px; }
+  #drawbar { display: grid; grid-template-columns: 28px 28px; gap: 3px; align-content: start; overflow: auto; }
+  #drawbar button { width: 28px; height: 28px; padding: 3px; border-radius: 8px; } #drawbar button.active { background: #4c6fffcc; }
+  #drawbar svg { width: 100%; height: 100%; pointer-events: none; }
+  #gear { padding: 3px 9px; font-size: 16px; }
+  #watermark { position: absolute; inset: 0; display: grid; place-items: center; font-size: 46px; font-weight: 700; pointer-events: none; z-index: 3; }
+  #nav { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 4px; opacity: 0; transition: opacity .2s; }
+  #nav button { padding: 2px 10px; background: #2a2f48dd; color: #fff; }
+  #chartWrap:hover #nav.hover, #nav.always { opacity: 1; } #nav.never { display: none; }
+  #emojis { position: absolute; top: 4px; right: 90px; z-index: 7; display: flex; gap: 4px; }
+  #dialog { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #0006; }
+  #window { width: 620px; max-height: 88vh; display: flex; flex-direction: column; background: #262626; border-radius: 14px; padding: 18px; gap: 12px; color: #e8e8e8; }
+  #window header { padding: 0; justify-content: space-between; font-size: 18px; }
+  #body { display: flex; gap: 18px; min-height: 0; height: 520px; }
+  #tabs { display: flex; flex-direction: column; gap: 4px; width: 150px; } #tabs button { text-align: left; border: 0; background: none; } #tabs button.active { background: #3d3d3d; }
+  #fields { flex: 1; overflow: auto; padding-right: 8px; }
+  #fields h4 { margin: 12px 0 4px; font-size: 11px; text-transform: uppercase; color: #999; }
+  #fields label { display: flex; justify-content: space-between; align-items: center; min-height: 36px; }
+  #fields label > span { display: flex; align-items: center; gap: 8px; }
+  #fields input[type=color] { width: 40px; height: 28px; padding: 2px; } #fields input[type=number] { width: 90px; padding: 5px 8px; }
+  #fields select { padding: 5px 8px; min-width: 190px; } #fields option { color: #000; }
+  #window footer { display: flex; justify-content: flex-end; gap: 8px; } #defaults { margin-right: auto; }
   #trade select { width: 100%; } #trade option { color: #000; }
   header { grid-column: 1 / -1; display: flex; align-items: center; gap: 26px; padding: 0 20px; }
   .dots { display: flex; gap: 8px; } .dots i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
@@ -44,7 +63,7 @@
   #title { font-size: 18px; font-weight: 650; margin-right: auto; }
   #inds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
   #inds button { padding: 3px 10px; font-size: 12px; } #inds button.on { background: #ffffff40; }
-  #chartWrap { flex: 1; min-height: 0; position: relative; }
+  #chartWrap { flex: 1; min-width: 0; position: relative; }
   #chart { position: absolute; inset: 0; }
   #legend { position: absolute; top: 4px; left: 6px; z-index: 5; pointer-events: none; font-variant-numeric: tabular-nums; }
   #trade { padding: 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
@@ -92,19 +111,16 @@
   </header>
   <aside class="glass" id="side"><form id="findForm"><input id="find" placeholder="Поиск: oil, gas…"></form><div id="watch"></div></aside>
   <main class="glass" id="chartBox">
-    <div id="tf"><span id="title"></span></div>
+    <div id="tf"><span id="title"></span><button id="gear" title="Настройки графика">⚙</button></div>
     <div id="inds"></div>
-    <div id="tools">
-      <button data-tool="hline">— Уровень</button><button data-tool="trend">╱ Линия</button>
-      <button data-tool="rect">▭ Зона</button><button data-tool="fib">Фибо</button>
-      <button id="undo">Отменить</button><button id="wipe">Стереть все</button>
-      <label style="margin-left:auto">Рост <input type="color" data-color="up"></label>
-      <label>Падение <input type="color" data-color="down"></label>
-      <label>Фон <input type="color" data-color="background"></label>
-      <label>Сетка <input type="color" data-color="grid"></label>
-      <button id="resetColors">Сброс цветов</button>
+    <div id="chartRow">
+      <div id="drawbar"></div>
+      <div id="chartWrap">
+        <div id="chart"></div><div id="watermark"></div><svg id="draw"></svg><div id="legend"></div>
+        <div id="emojis" class="hidden"></div>
+        <div id="nav" class="hover"><button data-nav="out">−</button><button data-nav="in">+</button><button data-nav="left">‹</button><button data-nav="right">›</button><button data-nav="reset">⟲</button></div>
+      </div>
     </div>
-    <div id="chartWrap"><div id="chart"></div><svg id="draw"></svg><div id="legend"></div></div>
   </main>
   <aside class="glass" id="trade">
     <label class="muted">Тип ордера</label>
@@ -122,6 +138,11 @@
     <table><thead><tr><th>Инструмент</th><th>Тип</th><th>Объем</th><th>Цена входа</th><th>SL</th><th>TP</th><th>Пипсы</th><th>Прибыль</th><th></th></tr></thead><tbody id="rows"></tbody></table>
   </section>
 </div>
+<div id="dialog" class="hidden"><div id="window">
+  <header><b>Настройки</b><button id="closeDialog">✕</button></header>
+  <div id="body"><div id="tabs"></div><div id="fields"></div></div>
+  <footer><button id="defaults">По умолчанию</button><button id="cancel">Отмена</button><button id="ok" class="primary">Ок</button></footer>
+</div></div>
 <div id="toast" class="glass hidden"></div>
 
 <script src="lightweight-charts.js"></script>
@@ -257,20 +278,27 @@ const candleSeries = chart.addSeries(LW.CandlestickSeries,
   { upColor: "#4ee59b", downColor: "#ff7a90", wickUpColor: "#4ee59b", wickDownColor: "#ff7a90", borderVisible: false });
 const volumeSeries = chart.addSeries(LW.HistogramSeries, { priceScaleId: "", priceLineVisible: false, lastValueVisible: false });
 volumeSeries.priceScale().applyOptions({ scaleMargins: { top: .85, bottom: 0 } });
-let loaded = "", lastBar = null, indicatorSeries = new Map(), positionLines = [], precision = 5;
+let barTimes = [], bars = new Map(), loaded = "", lastBar = null, indicatorSeries = new Map(), positionLines = [], precision = 5;
 
 const bar = ([time, open, high, low, close]) => ({ time, open, high, low, close });
-const volumeBar = k => ({ time: k[0], value: k[5], color: (k[4] >= k[1] ? colors.up : colors.down) + "55" });
+const volumeBar = k => ({ time: k[0], value: k[5], color: (k[4] >= k[1] ? cfg.up : cfg.down) + "55" });
 const point = (time, value) => value === null ? { time } : { time, value };
 
 function legend(k) {
-  $("legend").textContent = k ? `O ${k.open.toFixed(precision)}   H ${k.high.toFixed(precision)}   L ${k.low.toFixed(precision)}   C ${k.close.toFixed(precision)}` : "";
+  if (!k) return $("legend").textContent = "";
+  const change = k.close - k.open;
+  $("legend").textContent = [
+    cfg.showOHLC ? `O ${k.open.toFixed(precision)}   H ${k.high.toFixed(precision)}   L ${k.low.toFixed(precision)}   C ${k.close.toFixed(precision)}` : "",
+    cfg.showChange ? `${change >= 0 ? "+" : ""}${change.toFixed(precision)} (${(change / k.open * 100).toFixed(2)}%)` : "",
+  ].join("   ");
 }
 chart.subscribeCrosshairMove(p => legend(p.seriesData.get(candleSeries) || lastBar));
 
 function draw(r, full, key, digits) {
   const candles = r.candles;
-  barTimes = full ? candles.map(k => k[0]) : [...new Set([...barTimes, ...candles.map(k => k[0])])];
+  if (full) bars = new Map();
+  for (const k of candles) bars.set(k[0], k.slice(1, 5));
+  barTimes = [...bars.keys()];
   if (!candles.length) {  // истории еще нет: очищаем, чтобы не остался чужой график
     if (full) { candleSeries.setData([]); volumeSeries.setData([]); lastBar = null; legend(); }
     return;
@@ -310,11 +338,11 @@ function draw(r, full, key, digits) {
 
   // уровни открытых позиций на графике
   positionLines.forEach(line => candleSeries.removePriceLine(line));
-  positionLines = r.positions.filter(p => p.symbol === symbol).flatMap(p =>
+  positionLines = r.positions.filter(p => cfg.showPositions && p.symbol === symbol).flatMap(p =>
     [[p.open, "#8ea2ff", `${p.side === "buy" ? "BUY" : "SELL"} ${p.volume}`], [p.sl, "#ff7a90", "SL"], [p.tp, "#4ee59b", "TP"]]
       .filter(([price]) => price)
       .map(([price, tint, title]) => candleSeries.createPriceLine({ price, color: tint, title, lineStyle: LW.LineStyle.Dashed, lineWidth: 1 })))
-    .concat(r.orders.filter(o => o.symbol === symbol).map(o => candleSeries.createPriceLine(
+    .concat(r.orders.filter(o => cfg.showOrders && o.symbol === symbol).map(o => candleSeries.createPriceLine(
       { price: o.price, color: "#ffd166", title: `LIMIT ${o.side === "buy" ? "BUY" : "SELL"} ${o.volume}`, lineStyle: LW.LineStyle.Dotted, lineWidth: 1 })));
 }
 
@@ -327,113 +355,6 @@ $("inds").onpointerdown = e => {
   reported.clear();
   loaded = "";  // перерисовать с новым набором линий
 };
-
-// ---------- цвета и рисунки (сохраняются в settings.json) ----------
-const DEFAULT_COLORS = { up: "#4ee59b", down: "#ff7a90", background: "#161a33", grid: "#2a2f48" };
-let colors = { ...DEFAULT_COLORS }, customBackground = false, drawings = {}, tool = "", pending = null, mouse = null, barTimes = [];
-
-const save = async () => {
-  const r = await pywebview.api.save_settings({ colors, customBackground, drawings });
-  if (!r.ok) toast(r.error);
-};
-function applyColors() {
-  candleSeries.applyOptions({ upColor: colors.up, downColor: colors.down, wickUpColor: colors.up, wickDownColor: colors.down });
-  chart.applyOptions({
-    layout: { background: { color: customBackground ? colors.background : "transparent" } },
-    grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
-  });
-  document.querySelectorAll("[data-color]").forEach(i => i.value = colors[i.dataset.color]);
-  loaded = "";  // перекрасить объемы
-}
-document.querySelectorAll("[data-color]").forEach(input => input.onchange = () => {
-  colors[input.dataset.color] = input.value;
-  if (input.dataset.color === "background") customBackground = true;
-  applyColors(); save();
-});
-$("resetColors").onclick = () => { colors = { ...DEFAULT_COLORS }; customBackground = false; applyColors(); save(); };
-window.addEventListener("pywebviewready", async () => {
-  const s = await pywebview.api.load_settings();
-  colors = { ...DEFAULT_COLORS, ...s.colors }; customBackground = !!s.customBackground; drawings = s.drawings || {};
-  applyColors();
-  if (await pywebview.api.bybit_saved()) { showSaved(true); $("bybitBtn").click(); }  // вход без ввода ключа
-});
-
-// точка рисунка хранится как время и цена, поэтому остается на месте при смене таймфрейма
-const barStep = () => barTimes.length > 1 ? barTimes[barTimes.length - 1] - barTimes[barTimes.length - 2] : 60;
-function toLogical(time) {
-  const n = barTimes.length;
-  if (time >= barTimes[n - 1]) return n - 1 + (time - barTimes[n - 1]) / barStep();
-  if (time <= barTimes[0]) return (time - barTimes[0]) / barStep();
-  let low = 0, high = n - 1;
-  while (high - low > 1) { const mid = (low + high) >> 1; barTimes[mid] <= time ? low = mid : high = mid; }
-  return low + (time - barTimes[low]) / (barTimes[high] - barTimes[low]);
-}
-function toTime(logical) {
-  const n = barTimes.length, i = Math.floor(logical);
-  if (i < 0) return barTimes[0] + logical * barStep();
-  if (i >= n - 1) return barTimes[n - 1] + (logical - n + 1) * barStep();
-  return barTimes[i] + (logical - i) * (barTimes[i + 1] - barTimes[i]);
-}
-function toX(time) {  // библиотека считает координаты только для целых номеров свечей
-  const logical = toLogical(time), i = Math.floor(logical), scale = chart.timeScale();
-  const a = scale.logicalToCoordinate(i), b = scale.logicalToCoordinate(i + 1);
-  return a === null || b === null ? null : a + (b - a) * (logical - i);
-}
-function pointAt(event) {
-  const box = $("draw").getBoundingClientRect(), x = event.clientX - box.left, scale = chart.timeScale();
-  const i = scale.coordinateToLogical(x), at = i === null ? null : scale.logicalToCoordinate(i);
-  const price = candleSeries.coordinateToPrice(event.clientY - box.top);
-  if (at === null || price === null || !barTimes.length) return null;
-  const width = scale.logicalToCoordinate(i + 1) - at;
-  return { time: toTime(i + (width ? (x - at) / width : 0)), price };
-}
-
-const FIB = [0, .236, .382, .5, .618, .786, 1];
-function shape(d) {
-  const width = chart.timeScale().width(), y = p => candleSeries.priceToCoordinate(p);
-  const line = (x1, y1, x2, y2, tint = "#ffd166") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${tint}" stroke-width="1.5"/>`;
-  if (d.type === "hline") return line(0, y(d.a.price), width, y(d.a.price));
-  const x1 = toX(d.a.time), x2 = toX(d.b.time), y1 = y(d.a.price), y2 = y(d.b.price);
-  if ([x1, x2, y1, y2].includes(null)) return "";
-  if (d.type === "trend") return line(x1, y1, x2, y2);
-  if (d.type === "rect") return `<rect x="${Math.min(x1, x2)}" y="${Math.min(y1, y2)}" width="${Math.abs(x2 - x1)}" height="${Math.abs(y2 - y1)}" fill="#8ea2ff33" stroke="#8ea2ff"/>`;
-  return FIB.map(level => {
-    const price = d.b.price + (d.a.price - d.b.price) * level, at = y(price);
-    return line(Math.min(x1, x2), at, Math.max(x1, x2), at, "#c792ff") +
-      `<text x="${Math.max(x1, x2) + 4}" y="${at + 4}" fill="#c792ff" font-size="11">${level} (${price.toFixed(precision)})</text>`;
-  }).join("");
-}
-let drawn = "";
-(function paint() {
-  requestAnimationFrame(paint);
-  if (!symbol || !barTimes.length || loaded !== symbol + timeframe) { $("draw").innerHTML = drawn = ""; return; }
-  const svg = $("draw");
-  svg.setAttribute("width", chart.timeScale().width());
-  svg.setAttribute("height", chart.panes()[0].getHeight());
-  const list = [...(drawings[symbol] || [])];
-  if (pending && mouse) list.push({ type: tool, a: pending, b: mouse });
-  const html = list.map(shape).join("");
-  if (html !== drawn) svg.innerHTML = drawn = html;
-})();
-
-function setTool(name) {
-  tool = name; pending = null;
-  $("draw").classList.toggle("on", !!tool);
-  document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("active", b.dataset.tool === tool));
-}
-document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(tool === b.dataset.tool ? "" : b.dataset.tool));
-$("draw").onpointermove = e => mouse = pointAt(e);
-$("draw").onpointerdown = e => {
-  const at = pointAt(e);
-  if (!at) return;
-  if (tool !== "hline" && !pending) { pending = at; mouse = at; return; }  // нужен второй щелчок
-  (drawings[symbol] ||= []).push(tool === "hline" ? { type: tool, a: at } : { type: tool, a: pending, b: at });
-  setTool("");
-  save();
-};
-document.addEventListener("keydown", e => { if (e.key === "Escape") setTool(""); });
-$("undo").onclick = () => { if (pending) return setTool(""); (drawings[symbol] || []).pop(); save(); };
-$("wipe").onclick = () => { if (confirm(`Стереть все рисунки на ${symbol}?`)) { delete drawings[symbol]; setTool(""); save(); } };
 
 for (const name of ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"]) {
   const b = document.createElement("button");
@@ -469,7 +390,7 @@ document.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
   const limit = $("kind").value === "limit" ? $("price").value : "";
   if ($("kind").value === "limit" && !(+limit > 0)) return toast("Укажите цену лимитного ордера");
   const order = [symbol, b.dataset.side, $("volume").value, $("sl").value, $("tp").value, limit];
-  if (!confirm(`${b.textContent} ${order[0]}, объем ${order[2]}, ${limit ? "лимит по " + limit : "по рынку"}?\nSL: ${order[3] ? `${order[3]} пипсов (−${cost(+order[3])})` : "нет"}\nTP: ${order[4] ? `${order[4]} пипсов (+${cost(+order[4])})` : "нет"}`)) return;
+  if (cfg.confirmOrders && !confirm(`${b.textContent} ${order[0]}, объем ${order[2]}, ${limit ? "лимит по " + limit : "по рынку"}?\nSL: ${order[3] ? `${order[3]} пипсов (−${cost(+order[3])})` : "нет"}\nTP: ${order[4] ? `${order[4]} пипсов (+${cost(+order[4])})` : "нет"}`)) return;
   b.disabled = true;
   try {
     const r = await pywebview.api.order(...order);
@@ -491,5 +412,6 @@ $("rows").onpointerdown = async e => {
   toast(r.ok ? "Позиция закрыта" : r.error);
 };
 </script>
+<script src="tools.js"></script>
 </body>
 </html>
