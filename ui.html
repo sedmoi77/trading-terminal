@@ -34,6 +34,10 @@
   #nav button { padding: 2px 10px; background: #2a2f48dd; color: #fff; }
   #chartWrap:hover #nav.hover, #nav.always { opacity: 1; } #nav.never { display: none; }
   #emojis { position: absolute; top: 4px; right: 90px; z-index: 7; display: flex; gap: 4px; }
+  #objbar { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #1c1c1c; color: #eee; border-radius: 10px; box-shadow: 0 6px 18px #0008; white-space: nowrap; }
+  #objbar label { display: flex; align-items: center; gap: 3px; }
+  #objbar button, #objbar select { padding: 3px 7px; border: 0; } #objbar option { color: #000; }
+  #objbar input[type=color] { width: 24px; height: 22px; padding: 0; border-radius: 6px; } #objbar input[type=range] { width: 50px; padding: 0; }
   #dialog { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #0006; }
   #window { width: 620px; max-height: 88vh; display: flex; flex-direction: column; background: #262626; border-radius: 14px; padding: 18px; gap: 12px; color: #e8e8e8; }
   #window header { padding: 0; justify-content: space-between; font-size: 18px; }
@@ -118,6 +122,16 @@
       <div id="chartWrap">
         <div id="chart"></div><div id="watermark"></div><svg id="draw"></svg><div id="legend"></div>
         <div id="emojis" class="hidden"></div>
+        <div id="objbar" class="hidden">
+          <label data-for="line" title="Цвет линии">✎<input type="color" data-prop="color"></label>
+          <label data-for="fill" title="Заливка">▨<input type="color" data-prop="fill"></label>
+          <input data-for="fill" type="range" min="0" max="100" data-prop="fillAlpha" title="Непрозрачность заливки">
+          <label title="Цвет текста">A<input type="color" data-prop="textColor"></label>
+          <button id="objText" title="Текст объекта">T</button>
+          <select data-for="line" data-prop="width" title="Толщина"><option value="1">1px</option><option value="1.5">1.5px</option><option value="2">2px</option><option value="3">3px</option><option value="4">4px</option></select>
+          <select data-for="line" data-prop="dash" title="Стиль линии"><option value="">───</option><option value="6 4">– – –</option><option value="2 3">· · ·</option></select>
+          <button id="objClone" title="Копия">⧉</button><button id="objLock" title="Заблокировать объект">🔓</button><button id="objDelete" title="Удалить">🗑</button>
+        </div>
         <div id="nav" class="hover"><button data-nav="out">−</button><button data-nav="in">+</button><button data-nav="left">‹</button><button data-nav="right">›</button><button data-nav="reset">⟲</button></div>
       </div>
     </div>

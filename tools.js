@@ -215,20 +215,25 @@ function shape(d) {
   const width = chart.timeScale().width(), height = chart.panes()[0].getHeight();
   const p = d.p.map(q => ({ x: toX(q.time), y: candleSeries.priceToCoordinate(q.price), price: q.price, time: q.time }));
   if (p.some(q => q.x === null || q.y === null)) return "";
-  const [a, b = a, c = b] = p, thick = d === selected ? 3 : 1.5;
-  const line = (x1, y1, x2, y2, tint = "#ffd166") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${tint}" stroke-width="${thick}"/>`;
+  const [a, b = a, c = b] = p, thick = d.width || 1.5, dash = d.dash ? `stroke-dasharray="${d.dash}"` : "";
+  // широкая прозрачная обводка, чтобы по тонкой линии было легко попасть мышью
+  const line = (x1, y1, x2, y2, tint = "#ffd166") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="10"/>` +
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${d.color || tint}" stroke-width="${thick}" ${dash}/>`;
   const label = (x, y, text, tint = cfg.textColor, size = 11) => `<text x="${x}" y="${y}" fill="${tint}" font-size="${size}">${esc(text)}</text>`;
-  const box = (x1, y1, x2, y2, tint) => `<rect x="${Math.min(x1, x2)}" y="${Math.min(y1, y2)}" width="${Math.abs(x2 - x1)}" height="${Math.abs(y2 - y1)}" fill="${tint}33" stroke="${tint}" stroke-width="${thick}"/>`;
-  const path = q => `<polyline points="${q.map(v => `${v.x},${v.y}`).join(" ")}" fill="none" stroke="#ffd166" stroke-width="${thick}"/>`;
-  if (d.type === "hline") return line(0, a.y, width, a.y) + label(4, a.y - 4, a.price.toFixed(precision));
-  if (d.type === "vline") return line(a.x, 0, a.x, height);
-  if (d.type === "text" || d.type === "emoji") return label(a.x, a.y, d.text, cfg.textColor, d.type === "emoji" ? 22 : 14);
+  const box = (x1, y1, x2, y2, tint) => `<rect x="${Math.min(x1, x2)}" y="${Math.min(y1, y2)}" width="${Math.abs(x2 - x1)}" height="${Math.abs(y2 - y1)}" ` +
+    `fill="${rgba(d.fill || tint, d.fillAlpha ?? 20)}" stroke="${d.color || tint}" stroke-width="${thick}" ${dash}/>`;
+  const path = q => ["transparent", d.color || "#ffd166"].map((tint, i) =>
+    `<polyline points="${q.map(v => `${v.x},${v.y}`).join(" ")}" fill="none" stroke="${tint}" stroke-width="${i ? thick : 10}" ${i ? dash : ""}/>`).join("");
+  const caption = (x, y) => d.text ? `<text x="${x}" y="${y}" fill="${d.textColor || cfg.textColor}" font-size="13" text-anchor="middle">${esc(d.text)}</text>` : "";
+  if (d.type === "hline") return line(0, a.y, width, a.y) + label(4, a.y - 4, a.price.toFixed(precision), d.color || cfg.textColor) + caption(width / 2, a.y - 6);
+  if (d.type === "vline") return line(a.x, 0, a.x, height) + caption(a.x, 14);
+  if (d.type === "text" || d.type === "emoji") return label(a.x, a.y, d.text, d.textColor || cfg.textColor, d.type === "emoji" ? 22 : 14);
   if (d.type === "brush") return path(p);
   if (d.type === "xabcd") return path(p) + p.map((q, i) => label(q.x - 3, q.y - 6, "XABCD"[i])).join("");
   if (p.length < 2) return "";
-  if (d.type === "trend") return line(a.x, a.y, b.x, b.y);
-  if (d.type === "ray") { const k = a.x === b.x && a.y === b.y ? 0 : 5000 / Math.hypot(b.x - a.x, b.y - a.y); return line(a.x, a.y, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k); }
-  if (d.type === "rect" || d.type === "zoom") return box(a.x, a.y, b.x, b.y, "#8ea2ff");
+  if (d.type === "trend") return line(a.x, a.y, b.x, b.y) + caption((a.x + b.x) / 2, (a.y + b.y) / 2 - 8);
+  if (d.type === "ray") { const k = a.x === b.x && a.y === b.y ? 0 : 5000 / Math.hypot(b.x - a.x, b.y - a.y); return line(a.x, a.y, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k) + caption((a.x + b.x) / 2, (a.y + b.y) / 2 - 8); }
+  if (d.type === "rect" || d.type === "zoom") return box(a.x, a.y, b.x, b.y, "#8ea2ff") + caption((a.x + b.x) / 2, (a.y + b.y) / 2 + 4);
   if (d.type === "fib") return FIB.map(level => {
     const price = b.price + (a.price - b.price) * level, y = candleSeries.priceToCoordinate(price);
     return line(Math.min(a.x, b.x), y, Math.max(a.x, b.x), y, "#c792ff") + label(Math.max(a.x, b.x) + 4, y + 4, `${level} (${price.toFixed(precision)})`, "#c792ff");
@@ -243,6 +248,55 @@ function shape(d) {
     label(a.x + 4, a.y - 4, `${c.price > a.price ? "Лонг" : "Шорт"}, риск/прибыль 1:${risk ? (Math.abs(c.price - a.price) / risk).toFixed(2) : "—"}`) : "");
 }
 
+// какие точки рисунка меняет каждый маркер: [x, y, номер точки по времени, номер точки по цене]
+function handles(d) {
+  if (d.locked || d.type === "brush") return [];
+  const x = d.p.map(q => toX(q.time)), y = d.p.map(q => candleSeries.priceToCoordinate(q.price));
+  if (d.type !== "rect") return d.p.map((q, i) => [x[i], d.type === "vline" ? chart.panes()[0].getHeight() / 2 : y[i], i, d.type === "vline" ? null : i]);
+  const mx = (x[0] + x[1]) / 2, my = (y[0] + y[1]) / 2;
+  return [[x[0], y[0], 0, 0], [x[1], y[1], 1, 1], [x[0], y[1], 0, 1], [x[1], y[0], 1, 0],
+    [x[0], my, 0, null], [x[1], my, 1, null], [mx, y[0], null, 0], [mx, y[1], null, 1]];
+}
+const marks = d => handles(d).map(([x, y], i) => `<circle data-h="${i}" cx="${x}" cy="${y}" r="5" fill="#fff" stroke="#2962ff" stroke-width="2"/>`).join("");
+
+// панель свойств выбранного объекта
+let shown = null;
+function showBar() {
+  const d = !tool && !flags.lock && !flags.hide && (drawings[symbol] || []).includes(selected) ? selected : null;
+  if (d === shown) return;
+  shown = d;
+  $("objbar").classList.toggle("hidden", !d);
+  if (!d) return;
+  const written = d.type === "text" || d.type === "emoji";
+  const color = { rect: "#8ea2ff", fib: "#c792ff" }[d.type] || "#ffd166";
+  for (const [key, value] of Object.entries({ color: d.color || color, fill: d.fill || "#8ea2ff", fillAlpha: d.fillAlpha ?? 20,
+    textColor: d.textColor || "#ffffff", width: d.width || 1.5, dash: d.dash || "" }))
+    $("objbar").querySelector(`[data-prop=${key}]`).value = value;
+  $("objbar").querySelectorAll("[data-for]").forEach(el => el.classList.toggle("hidden",
+    el.dataset.for === "line" ? written : !["rect", "position"].includes(d.type)));
+  $("objLock").textContent = d.locked ? "🔒" : "🔓";
+}
+$("objbar").oninput = e => {
+  const key = e.target.dataset.prop;
+  if (key) selected[key] = ["width", "fillAlpha"].includes(key) ? +e.target.value : e.target.value;
+};
+$("objbar").onchange = () => save();
+function remove() {
+  if (!selected || selected.locked || flags.lock) return;
+  drawings[symbol] = drawings[symbol].filter(d => d !== selected); selected = null; save();
+}
+$("objText").onclick = () => {
+  const text = prompt("Текст объекта", selected.text || "");
+  if (text !== null) { selected.text = text; save(); }
+};
+$("objClone").onclick = () => {
+  const shift = barStep() * 5;
+  const copy = { ...selected, locked: false, p: selected.p.map(q => ({ time: q.time + shift, price: q.price })) };
+  drawings[symbol].push(copy); selected = copy; save();
+};
+$("objLock").onclick = () => { selected.locked = !selected.locked; shown = null; save(); };
+$("objDelete").onclick = remove;
+
 let drawn = "";
 (function paint() {
   requestAnimationFrame(paint);
@@ -251,7 +305,8 @@ let drawn = "";
   if (!symbol || !barTimes.length || loaded !== symbol + timeframe) { svg.innerHTML = drawn = ""; return; }
   svg.setAttribute("width", chart.timeScale().width());
   svg.setAttribute("height", chart.panes()[0].getHeight());
-  let html = flags.hide ? "" : (drawings[symbol] || []).map((d, i) => `<g data-n="${i}" class="${!tool && !flags.lock ? "grab" : ""}">${shape(d)}</g>`).join("");
+  let html = flags.hide ? "" : (drawings[symbol] || []).map((d, i) => `<g data-n="${i}" class="${!tool && !flags.lock ? "grab" : ""}">${shape(d)}${d === selected && !tool && !flags.lock ? marks(d) : ""}</g>`).join("");
+  showBar();
   if (stroke) html += shape(stroke);
   else if (points.length && mouse) {
     const p = [...points, mouse];
@@ -274,7 +329,9 @@ $("draw").onpointerdown = e => {
     const n = e.target.closest("[data-n]")?.dataset.n;
     if (n === undefined || flags.lock) return;
     selected = drawings[symbol][n];
-    drag = { from: at, p: selected.p.map(q => ({ ...q })) };
+    if (selected.locked) return;
+    const h = e.target.dataset.h;
+    drag = { from: at, p: selected.p.map(q => ({ ...q })), handle: h === undefined ? null : handles(selected)[h] };
     return;
   }
   if (tool === "brush") { stroke = { type: "brush", p: [at] }; return; }
@@ -297,7 +354,11 @@ window.addEventListener("pointermove", e => {
   if (!at) return;
   mouse = at;
   if (stroke && e.buttons) stroke.p.push(at);
-  if (drag) selected.p = drag.p.map(q => ({ time: q.time + at.time - drag.from.time, price: q.price + at.price - drag.from.price }));
+  if (drag?.handle) {  // тянем за маркер: меняется только своя точка
+    const [, , byTime, byPrice] = drag.handle;
+    if (byTime !== null) selected.p[byTime].time = at.time;
+    if (byPrice !== null) selected.p[byPrice].price = at.price;
+  } else if (drag) selected.p = drag.p.map(q => ({ time: q.time + at.time - drag.from.time, price: q.price + at.price - drag.from.price }));
 });
 window.addEventListener("pointerup", () => {
   if (drag) { drag = null; save(); }
@@ -306,8 +367,6 @@ window.addEventListener("pointerup", () => {
 $("chart").addEventListener("pointerdown", () => selected = null);
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { if (!$("dialog").classList.contains("hidden")) closeDialog(false); else setTool(""); }
-  if (e.key === "Delete" && selected && !flags.lock && e.target.tagName !== "INPUT") {
-    drawings[symbol] = drawings[symbol].filter(d => d !== selected); selected = null; save();
-  }
+  if (e.key === "Delete" && e.target.tagName !== "INPUT") remove();
 });
 markButtons();
