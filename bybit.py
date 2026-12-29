@@ -242,6 +242,18 @@ def order_send(request):
             return NS(retcode=-1, comment=str(error))
         return NS(retcode=TRADE_RETCODE_DONE, comment="")
     info = _instruments[request["symbol"]]
+    if request["action"] == TRADE_ACTION_SLTP:
+        try:
+            opened = positions_get(ticket=request["position"])
+            if not opened:
+                return NS(retcode=-1, comment="Позиция уже закрыта")
+            _request("POST", "/v5/position/trading-stop", {
+                "category": "linear", "symbol": info.name, "tpslMode": "Full", "positionIdx": opened[0].position_idx,
+                "stopLoss": f"{request['sl']:.{info.digits}f}" if request["sl"] else "0",
+                "takeProfit": f"{request['tp']:.{info.digits}f}" if request["tp"] else "0"}, private=True)
+        except BybitError as error:
+            return NS(retcode=-1, comment=str(error))
+        return NS(retcode=TRADE_RETCODE_DONE, comment="")
     decimals = len(f"{info.volume_step:.10f}".rstrip("0").split(".")[1])
     order = {
         "category": "linear", "symbol": info.name, "orderType": "Market",

@@ -314,6 +314,34 @@ class Api:
                 return fail(f"Не отменен: {result.comment if result else mt5.last_error()}")
             return {"ok": True}
 
+    def modify(self, ticket, sl, tp):
+        """Новые цены SL и TP открытой позиции, 0 убирает уровень."""
+        with self._lock:
+            if blocked := self._trading_blocked():
+                return fail(blocked)
+            found = mt5.positions_get(ticket=int(ticket))
+            if not found:
+                return fail("Позиция уже закрыта")
+            p = found[0]
+            info, tick = mt5.symbol_info(p.symbol), mt5.symbol_info_tick(p.symbol)
+            if not info or not tick:
+                return fail("Инструмент недоступен")
+            sl, tp = round(float(sl), info.digits), round(float(tp), info.digits)
+            if not all(math.isfinite(v) and v >= 0 for v in (sl, tp)):
+                return fail("Некорректная цена")
+            buy = p.type == mt5.POSITION_TYPE_BUY
+            price, sign = tick.bid if buy else tick.ask, 1 if buy else -1
+            # проверяем только измененный уровень
+            if sl and sl != p.sl and (price - sl) * sign <= 0:
+                return fail(f"Stop Loss должен быть {'ниже' if buy else 'выше'} текущей цены {price}")
+            if tp and tp != p.tp and (tp - price) * sign <= 0:
+                return fail(f"Take Profit должен быть {'выше' if buy else 'ниже'} текущей цены {price}")
+            result = mt5.order_send({"action": mt5.TRADE_ACTION_SLTP, "position": p.ticket,
+                                     "symbol": p.symbol, "sl": sl, "tp": tp})
+            if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
+                return fail(f"Не изменено: {result.comment if result else mt5.last_error()}")
+            return {"ok": True}
+
     def close(self, ticket):
         with self._lock:
             if blocked := self._trading_blocked():

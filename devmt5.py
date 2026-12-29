@@ -145,6 +145,12 @@ def order_send(request):
                 _pending.remove(o)
                 return NS(retcode=TRADE_RETCODE_DONE, comment="")
         return NS(retcode=10013, comment="Ордер уже закрыт")
+    if request["action"] == TRADE_ACTION_SLTP:
+        for p in _positions:
+            if p.ticket == request["position"]:
+                p.sl, p.tp = request["sl"], request["tp"]
+                return NS(retcode=TRADE_RETCODE_DONE, comment="")
+        return NS(retcode=10013, comment="Позиция уже закрыта")
     if "position" in request:
         for p in list(_positions):
             if p.ticket == request["position"]:

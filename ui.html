@@ -124,7 +124,7 @@
     <div id="chartRow">
       <div id="drawbar"></div>
       <div id="chartWrap">
-        <div id="chart"></div><div id="watermark"></div><svg id="draw"></svg><div id="legend"></div>
+        <div id="chart"></div><div id="watermark"></div><svg id="draw"></svg><div id="legend"></div><div id="pos"></div>
         <div id="emojis" class="hidden"></div>
         <div id="objbar" class="hidden">
           <label data-for="line" title="Цвет линии">✎<input type="color" data-prop="color"></label>
@@ -357,11 +357,12 @@ function draw(r, full, key, digits) {
   legend(lastBar);
 
   // уровни открытых позиций на графике
+  openPositions = r.positions;
   positionLines.forEach(line => candleSeries.removePriceLine(line));
   positionLines = r.positions.filter(p => cfg.showPositions && p.symbol === symbol).flatMap(p =>
-    [[p.open, "#8ea2ff", `${p.side === "buy" ? "BUY" : "SELL"} ${p.volume}`], [p.sl, "#ff7a90", "SL"], [p.tp, "#4ee59b", "TP"]]
+    [[p.open, "#0a84ff"], [p.sl, "#ff453a"], [p.tp, "#30d158"]]
       .filter(([price]) => price)
-      .map(([price, tint, title]) => candleSeries.createPriceLine({ price, color: tint, title, lineStyle: LW.LineStyle.Dashed, lineWidth: 1 })))
+      .map(([price, tint], n) => candleSeries.createPriceLine({ price, color: tint, lineStyle: n ? LW.LineStyle.Dashed : LW.LineStyle.Solid, lineWidth: 1 })))
     .concat(r.orders.filter(o => cfg.showOrders && o.symbol === symbol).map(o => candleSeries.createPriceLine(
       { price: o.price, color: "#ffd166", title: `LIMIT ${o.side === "buy" ? "BUY" : "SELL"} ${o.volume}`, lineStyle: LW.LineStyle.Dotted, lineWidth: 1 })));
 }
@@ -436,5 +437,6 @@ $("rows").onpointerdown = async e => {
 };
 </script>
 <script src="tools.js"></script>
+<script src="positions.js"></script>
 </body>
 </html>

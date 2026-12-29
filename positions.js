@@ -1,0 +1,106 @@
+// Карточки позиций на графике: прибыль, перетаскивание TP и SL
+let openPositions = [], posDrag = null;
+const posTags = new Map();
+
+document.head.insertAdjacentHTML("beforeend", `<style>
+  #pos { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+  .tag { position: absolute; transform: translateY(-50%); display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 5px 0 12px;
+    pointer-events: auto; cursor: ns-resize; touch-action: none; user-select: none; white-space: nowrap; border-radius: 14px;
+    background: #2c2c2ee6; color: #fff; border: 1px solid #ffffff26; box-shadow: 0 6px 18px #0007, inset 0 1px 0 #ffffff1f;
+    backdrop-filter: blur(20px) saturate(180%); font-variant-numeric: tabular-nums; }
+  .tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .tag b { font-weight: 600; } .tag em { font-style: normal; font-weight: 600; }
+  .tag .plus { color: #30d158; } .tag .minus { color: #ff6961; }
+  .tag button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #ffffff1f; font-size: 11px; }
+  .tag.ghost { pointer-events: none; padding-right: 12px; border-color: var(--c); }
+</style>`);
+
+const signOf = p => p.side === "buy" ? 1 : -1;
+// сколько денег даст позиция, если закрыть ее по этой цене
+function result(p, price) {
+  if (!quote || quote.name !== p.symbol) return "";
+  const v = (price - p.open) * signOf(p) / quote.pip * quote.pip_value * p.volume;
+  return `<em class="${v >= 0 ? "plus" : "minus"}">${v >= 0 ? "+" : "−"}${money(Math.abs(v))} ${currency}</em>`;
+}
+
+function tag(key, price, color, html, right) {
+  let el = posTags.get(key);
+  if (!el) { el = document.createElement("div"); el.dataset.key = key; $("pos").append(el); posTags.set(key, el); }
+  const y = candleSeries.priceToCoordinate(price);
+  el.className = key === "ghost" ? "tag ghost" : "tag";
+  el.style.cssText = `--c:${color};top:${y}px;right:${right}px;${y === null ? "display:none" : ""}`;
+  if (el.html !== html) el.innerHTML = el.html = html;  // не пересоздаем кнопки каждый кадр
+}
+
+function renderTags() {
+  requestAnimationFrame(renderTags);
+  const used = new Set(), edge = chart.priceScale("right").width() + 10;
+  const put = (key, ...args) => { used.add(key); tag(key, ...args); };
+  const mine = cfg.showPositions ? openPositions.filter(p => p.symbol === symbol) : [];
+  mine.forEach((p, n) => {
+    const shift = edge + n * 14;
+    const profit = `<em class="${p.profit >= 0 ? "plus" : "minus"}">${p.profit >= 0 ? "+" : "−"}${money(Math.abs(p.profit))} ${currency}</em>`;
+    put(`${p.ticket}:open`, p.open, "#0a84ff",
+      `<i></i><b>${p.side === "buy" ? "Long" : "Short"} ${p.volume}</b>${profit}<button data-act="close" title="Закрыть позицию">✕</button>`, shift);
+    for (const [kind, color] of [["tp", "#30d158"], ["sl", "#ff453a"]]) if (p[kind])
+      put(`${p.ticket}:${kind}`, p[kind], color,
+        `<i></i><b>${kind.toUpperCase()}</b>${result(p, p[kind])}<button data-act="${kind}" title="Убрать">✕</button>`, shift + 190);
+  });
+  if (posDrag?.price) {
+    const { p, kind, price, valid } = posDrag, color = !valid ? "#8e8e93" : kind === "tp" ? "#30d158" : "#ff453a";
+    put("ghost", price, color, `<i></i><b>${kind.toUpperCase()} ${price.toFixed(precision)}</b>${valid ? result(p, price) : "здесь нельзя"}`, edge + 190);
+    posDrag.line.applyOptions({ price, color });
+  }
+  for (const [key, el] of posTags) if (!used.has(key)) { el.remove(); posTags.delete(key); }
+}
+
+async function setLevels(p, sl, tp) {
+  const r = await pywebview.api.modify(p.ticket, sl, tp);
+  toast(r.ok ? "SL / TP изменены" : r.error);
+}
+
+function endDrag() {
+  if (posDrag?.line) candleSeries.removePriceLine(posDrag.line);
+  posDrag = null;
+}
+
+$("pos").onpointerdown = async e => {
+  const el = e.target.closest(".tag");
+  if (!el || e.button) return;
+  e.stopPropagation();
+  const [ticket, kind] = el.dataset.key.split(":"), p = openPositions.find(q => q.ticket === ticket);
+  if (!p) return;
+  const act = e.target.dataset.act;
+  if (act === "close") {
+    if (!confirm("Закрыть позицию?")) return;
+    const r = await pywebview.api.close(ticket);
+    return toast(r.ok ? "Позиция закрыта" : r.error);
+  }
+  if (act) return setLevels(p, act === "sl" ? 0 : p.sl, act === "tp" ? 0 : p.tp);
+  posDrag = { p, from: kind, start: e.clientY, line: candleSeries.createPriceLine({ price: p.open, lineWidth: 1, lineStyle: LW.LineStyle.Dashed }) };
+};
+
+window.addEventListener("pointermove", e => {
+  if (!posDrag || Math.abs(e.clientY - posDrag.start) < 4 && !posDrag.price) return;
+  const price = candleSeries.coordinateToPrice(e.clientY - $("chart").getBoundingClientRect().top);
+  if (price === null) return;
+  const { p, from } = posDrag, sign = signOf(p);
+  // от цены входа: в сторону прибыли это TP, против позиции это SL
+  const kind = from !== "open" ? from : (price - p.open) * sign > 0 ? "tp" : "sl";
+  const now = quote && (sign > 0 ? quote.bid : quote.ask);
+  const valid = price > 0 && (kind === "tp" ? price - now : now - price) * sign > 0;
+  Object.assign(posDrag, { price: +price.toFixed(precision), kind, valid });
+});
+
+window.addEventListener("pointerup", async () => {
+  if (!posDrag) return;
+  const { p, kind, price, valid } = posDrag;
+  endDrag();
+  if (!price) return;
+  if (!valid) return toast("TP и SL нельзя ставить по эту сторону от текущей цены");
+  if (cfg.confirmOrders && !confirm(`Поставить ${kind.toUpperCase()} на ${price}?`)) return;
+  await setLevels(p, kind === "sl" ? price : p.sl, kind === "tp" ? price : p.tp);
+});
+window.addEventListener("pointercancel", endDrag);
+window.addEventListener("keydown", e => { if (e.key === "Escape") endDrag(); });
+renderTags();
