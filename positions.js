@@ -191,7 +191,7 @@ $("chartWrap").addEventListener("wheel", e => {
     from = now.from + move; to = now.to + move;
   } else {
     const share = Math.min(1, Math.max(0, (e.clientX - $("chart").getBoundingClientRect().left) / scaleT.width()));
-    const next = Math.min(5000, Math.max(10, span * Math.exp(e.deltaY * unit * 0.0016)));
+    const next = Math.min(12000, Math.max(10, span * Math.exp(e.deltaY * unit * 0.0016)));
     from = now.from + (span - next) * share; to = from + next;
   }
   const idle = !goal;
@@ -242,3 +242,5 @@ new MutationObserver(() => [...$("rows").rows].forEach(row => {
 
 window.addEventListener("error", e => pywebview.api.jserror(`${e.filename.split("/").pop()}:${e.lineno} ${e.message}`));
 window.addEventListener("unhandledrejection", e => pywebview.api.jserror(String(e.reason)));
+
+chart.applyOptions({ timeScale: { minBarSpacing: 0.05 } });
