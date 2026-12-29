@@ -1,4 +1,4 @@
-"""Торговый терминал поверх MetaTrader 5 (только Windows)."""
+"""Торговый терминал: MetaTrader 5 или демо-счет Bybit (только Windows)."""
 import math
 import sys
 import threading
@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import webview
 
+import bybit
 import devmt5
 
 REAL_MT5 = mt5
@@ -57,6 +58,8 @@ def indicators(rates, count):
 
 def pip_size(info):
     """Нефть: 0.01, газ: 0.001. Остальное по обычному правилу форекса."""
+    if getattr(info, "pip", None):  # Bybit задает пипс сам
+        return info.pip
     name = info.name.upper()
     if name.startswith(("XNG", "NATGAS", "NGAS")):
         return 0.001
@@ -92,6 +95,21 @@ class Api:
             self._connected = True
             return {"ok": True, "symbols": self._symbols()}
 
+    def bybit_login(self, key, secret):
+        """Демо-счет Bybit по API-ключу."""
+        global mt5
+        with self._lock:
+            key, secret = str(key).strip(), str(secret).strip()
+            if not key or not secret:
+                return fail("Заполните API Key и Secret")
+            self.logout()
+            bybit.setup(REAL_MT5)
+            if not bybit.connect(key, secret):
+                return fail(f"Не удалось подключиться: {bybit.last_error()[1]}")
+            mt5 = bybit
+            self._connected = True
+            return {"ok": True, "symbols": self._symbols()}
+
     def dev_login(self, balance=devmt5.START_BALANCE):
         """Режим разработчика: вместо MetaTrader 5 работает имитация из devmt5.py."""
         global mt5
@@ -119,6 +137,8 @@ class Api:
 
     def _symbols(self):
         names = [s.name for s in (mt5.symbols_get() or [])]
+        if mt5 is bybit:
+            return [n for n in bybit.DEFAULT_SYMBOLS if n in names]
         chosen = []
         for want in ENERGY:  # учитываем суффиксы, например XTIUSDm или USOIL.cash
             found = next((n for n in names if n.upper().startswith(want)), None)
@@ -143,19 +163,20 @@ class Api:
                 return fail("Нет подключения")
             account = mt5.account_info()
             if account is None:
-                return fail("Связь с MT5 потеряна")
+                return fail(f"Связь потеряна: {mt5.last_error()}")
 
             quotes = []
             for name in symbols:
                 tick, info = mt5.symbol_info_tick(name), mt5.symbol_info(name)
                 if tick and info:
                     quotes.append({"name": name, "bid": tick.bid, "ask": tick.ask, "digits": info.digits,
-                                   "pip": pip_size(info), "pip_value": pip_value(info)})
+                                   "pip": pip_size(info), "pip_value": pip_value(info),
+                                   "volume_min": info.volume_min, "volume_step": info.volume_step})
 
             count = BARS if full else 3  # после первой загрузки шлем только свежие свечи
             rates = mt5.copy_rates_from_pos(symbol, TIMEFRAMES.get(timeframe, mt5.TIMEFRAME_M15), 0, count + WARMUP)
             candles = [] if rates is None else [
-                [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), int(r["tick_volume"])]
+                [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), float(r["tick_volume"])]
                 for r in rates[-count:]
             ]
             positions = []

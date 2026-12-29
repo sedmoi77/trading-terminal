@@ -16,7 +16,7 @@
   button:hover { filter: brightness(1.25); } button:active { transform: scale(.97); }
   button:disabled { opacity: .5; cursor: default; }
   .muted { color: #c5cbe3aa; }
-  #login { height: 100%; display: grid; place-items: center; }
+  #login { height: 100%; display: grid; place-items: center; overflow: auto; }
   #login form { width: 340px; padding: 30px; display: grid; gap: 12px; }
   .primary { background: #4c6fffcc; font-weight: 600; }
   #app { height: 100%; padding: 14px; display: grid; gap: 14px; grid-template: 56px 1fr 150px / 190px 1fr 210px; }
@@ -63,6 +63,11 @@
     <small class="muted">Пароль не сохраняется терминалом.</small>
     <label class="muted">Сумма на тестовом счете, USD <input id="devBalance" type="number" value="1000" min="1" style="width:100%"></label>
     <button type="button" id="devBtn">Режим разработчика (без счета)</button>
+    <hr style="border-color:#ffffff2b">
+    <b>Демо-счет Bybit</b>
+    <input id="bybitKey" placeholder="API Key" autocomplete="off" spellcheck="false">
+    <input id="bybitSecret" type="password" placeholder="API Secret" autocomplete="off">
+    <button type="button" class="primary" id="bybitBtn">Подключить Bybit демо</button>
   </form>
 </div>
 
@@ -83,7 +88,7 @@
     <div id="chartWrap"><div id="chart"></div><div id="legend"></div></div>
   </main>
   <aside class="glass" id="trade">
-    <label class="muted">Объем, лот</label><input id="volume" value="0.01" type="number" step="0.01" min="0">
+    <label class="muted">Объем (MT5: лоты, Bybit: монеты)</label><input id="volume" value="0.01" type="number" step="0.01" min="0">
     <label class="muted">Stop Loss, пипсы</label><input id="sl" type="number" step="1" min="0" placeholder="не задан">
     <small class="muted" id="slHint"></small>
     <label class="muted">Take Profit, пипсы</label><input id="tp" type="number" step="1" min="0" placeholder="не задан">
@@ -118,11 +123,20 @@ function enter(r) {
   $("pass").value = "";
   symbols = r.symbols; symbol = symbols[0] || "";
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
-  loaded = "";
+  loaded = volumeFor = "";
   loop(++session);
 }
 
 $("devBtn").onclick = async () => enter(await pywebview.api.dev_login($("devBalance").value));
+
+$("bybitBtn").onclick = async () => {
+  $("bybitBtn").disabled = true;
+  try {
+    const r = await pywebview.api.bybit_login($("bybitKey").value, $("bybitSecret").value);
+    if (r.ok) $("bybitKey").value = $("bybitSecret").value = "";
+    enter(r);
+  } finally { $("bybitBtn").disabled = false; }
+};
 
 $("loginForm").onsubmit = async e => {
   e.preventDefault();
@@ -141,8 +155,18 @@ $("logout").onclick = async () => {
 
 let quote, currency = "";
 // сколько денег в заданном числе пипсов при текущем объеме
-const cost = pips => quote && quote.name === symbol ? `${money(pips * quote.pip_value * (+$("volume").value || 0))} ${currency}` : "";
+const cost = pips => {
+  if (!quote || quote.name !== symbol) return "";
+  const v = pips * quote.pip_value * (+$("volume").value || 0);  // на Bybit пипс может стоить меньше цента
+  return `${v && v < 0.01 ? v.toLocaleString("ru-RU", { maximumSignificantDigits: 2 }) : money(v)} ${currency}`;
+};
+let volumeFor = "";
 function hints() {
+  if (quote && quote.name === symbol && volumeFor !== symbol) {  // свой минимум и шаг у каждого инструмента
+    volumeFor = symbol;
+    $("volume").step = quote.volume_step;
+    $("volume").value = quote.volume_min;
+  }
   for (const [id, sign] of [["sl", "−"], ["tp", "+"]]) $(id + "Hint").textContent = +$(id).value > 0 && cost(1) ? `${sign}${cost(+$(id).value)}` : "";
   $("pipHint").textContent = cost(1) ? `1 пипс = ${quote.pip} цены = ${cost(1)}` : "";
 }
