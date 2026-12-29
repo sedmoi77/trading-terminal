@@ -173,7 +173,7 @@ chart.applyOptions(noWheel);
 let goal = null, lastFrame = 0;
 function glide(now) {
   if (!goal) return;
-  const range = scaleT.getVisibleLogicalRange(), k = 1 - Math.exp(-Math.min(now - lastFrame, 50) / 70);
+  const range = scaleT.getVisibleLogicalRange(), k = 1 - Math.exp(-Math.min(now - lastFrame, 50) / 160);
   lastFrame = now;
   const from = range.from + (goal.from - range.from) * k, to = range.to + (goal.to - range.to) * k;
   const done = Math.abs(goal.from - from) + Math.abs(goal.to - to) < (to - from) / 2000;
@@ -191,7 +191,7 @@ $("chartWrap").addEventListener("wheel", e => {
     from = now.from + move; to = now.to + move;
   } else {
     const share = Math.min(1, Math.max(0, (e.clientX - $("chart").getBoundingClientRect().left) / scaleT.width()));
-    const next = Math.min(12000, Math.max(10, span * Math.exp(e.deltaY * unit * 0.0016)));
+    const next = Math.min(12000, Math.max(10, span * Math.exp(e.deltaY * unit * 0.001)));
     from = now.from + (span - next) * share; to = from + next;
   }
   const idle = !goal;
