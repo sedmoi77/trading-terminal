@@ -270,7 +270,7 @@ async function refresh(id) {
      <td>${o.sl || "—"}</td><td>${o.tp || "—"}</td><td>—</td><td>ждет цену</td>
      <td><button data-cancel="${esc(o.ticket)}">Отменить</button></td></tr>`).join("")
     || `<tr><td colspan="9" class="muted">Позиций и ордеров нет</td></tr>`;
-  $("inds").innerHTML = r.indicators.map(i =>
+  $("inds").innerHTML = [{ id: "volume", title: "Объем" }, ...r.indicators].map(i =>
     `<button data-i="${esc(i.id)}" class="${enabled.has(i.id) ? "on" : ""}">${esc(i.title)}${i.error ? " ⚠" : ""}</button>`).join("")
     || `<span class="muted">Положите файлы .py в папку indicators</span>`;
   $("indsBtn").textContent = `ƒx Индикаторы${enabled.size ? ` (${enabled.size})` : ""}`;
@@ -326,6 +326,7 @@ function draw(r, full, key, digits) {
   }
   // пропустили больше свечей, чем пришло: перезагружаем историю целиком
   if (!full && candles[0][0] > lastBar?.time) { loaded = ""; return; }
+  volumeSeries.applyOptions({ visible: enabled.has("volume") });
   precision = digits;
   const priceFormat = { type: "price", precision: digits, minMove: 10 ** -digits };
   if (full) {
@@ -442,5 +443,6 @@ $("rows").onpointerdown = async e => {
 </script>
 <script src="tools.js"></script>
 <script src="positions.js"></script>
+<script src="favorites.js"></script>
 </body>
 </html>

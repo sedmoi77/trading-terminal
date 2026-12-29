@@ -169,7 +169,7 @@ class Api:
     def _symbols(self):
         names = [s.name for s in (mt5.symbols_get() or [])]
         if mt5 is bybit:
-            return [n for n in bybit.DEFAULT_SYMBOLS if n in names]
+            return [n for n in self.favorites() if n in names] or [n for n in bybit.DEFAULT_SYMBOLS if n in names]
         chosen = []
         for want in ENERGY:  # учитываем суффиксы, например XTIUSDm или USOIL.cash
             found = next((n for n in names if n.upper().startswith(want)), None)
@@ -355,6 +355,21 @@ class Api:
         return [] if rates is None else [
             [int(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), float(r["tick_volume"])]
             for r in rates[-BARS:]]
+
+    def favorites(self):
+        try:
+            return json.loads((HOME / "favorites.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return list(bybit.DEFAULT_SYMBOLS)
+
+    def set_favorites(self, names):
+        (HOME / "favorites.json").write_text(json.dumps([str(n) for n in names]), encoding="utf-8")
+
+    def catalog(self):
+        if mt5 is not bybit or not self._connected:
+            return []
+        return sorted(({"name": s.name, "kind": s.kind.lower()} for s in bybit.symbols_get()
+                       if s.kind.lower() in ("stock", "etf", "commodity", "forex")), key=lambda s: s["name"])
 
     def jserror(self, text):
         bybit.log.info("UI %s", str(text)[:500])

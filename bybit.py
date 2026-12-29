@@ -82,7 +82,7 @@ def _load_instruments():
             digits = len(tick.rstrip("0").split(".")[1]) if "." in tick else 0
             step = float(tick)
             _instruments[item["symbol"]] = NS(
-                name=item["symbol"], description=ALIASES.get(item.get("baseCoin"), item.get("baseCoin", "")), digits=digits, point=step,
+                name=item["symbol"], kind=item.get("symbolType", ""), description=ALIASES.get(item.get("baseCoin"), item.get("baseCoin", "")), digits=digits, point=step,
                 pip=step,  # 1 "пипс" на Bybit = один шаг цены
                 trade_tick_size=step, trade_tick_value=step,  # объем задается в монетах
                 volume_min=float(lot["minOrderQty"]), volume_step=float(lot["qtyStep"]),

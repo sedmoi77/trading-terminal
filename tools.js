@@ -20,7 +20,7 @@ const TABS = {
   "Инструмент": [["Свечи"], ["up", "Рост", "color"], ["down", "Падение", "color"],
     ["borders", "Границы", "check"], ["borderUp", "Граница роста", "color"], ["borderDown", "Граница падения", "color"],
     ["wicks", "Фитили", "check"], ["wickUp", "Фитиль роста", "color"], ["wickDown", "Фитиль падения", "color"],
-    ["volume", "Объем под графиком", "check"]],
+    ],
   "Строка статуса": [["Показывать"], ["showTitle", "Название инструмента", "check"], ["showOHLC", "Цены O H L C", "check"], ["showChange", "Изменение свечи", "check"]],
   "Шкалы и линии": [["Числа и текст на графике"], ["textColor", "Цвет чисел и текста", "color"],
     ["textSize", "Размер текста", { 10: "10", 11: "11", 12: "12", 14: "14", 16: "16" }],
@@ -53,7 +53,7 @@ function applySettings() {
     wickVisible: cfg.wicks, wickUpColor: cfg.wickUp, wickDownColor: cfg.wickDown,
     lastValueVisible: cfg.lastValue, priceLineVisible: cfg.priceLine,
   });
-  volumeSeries.applyOptions({ visible: cfg.volume });
+  volumeSeries.applyOptions({ visible: enabled.has("volume") });
   const background = cfg.bgType === "gradient" ? { type: "gradient", topColor: cfg.bg, bottomColor: cfg.bg2 }
     : { type: "solid", color: cfg.bgType === "solid" ? cfg.bg : "transparent" };
   const cursor = { color: cfg.cursorColor, style: +cfg.cursorStyle };
