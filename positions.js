@@ -166,3 +166,62 @@ setInterval(() => {
   el.style.color = sum >= 0 ? "#3dff8b" : "#ff5c5c";
   el.style.textShadow = `0 0 18px ${sum >= 0 ? "#3dff8b88" : "#ff5c5c88"}`;
 }, 200);
+
+// smooth wheel zoom (towards the cursor) and smooth price movement
+const scaleT = chart.timeScale(), noWheel = { handleScale: { mouseWheel: false }, handleScroll: { mouseWheel: false } };
+chart.applyOptions(noWheel);
+let goal = null, lastFrame = 0;
+function glide(now) {
+  if (!goal) return;
+  const range = scaleT.getVisibleLogicalRange(), k = 1 - Math.exp(-Math.min(now - lastFrame, 50) / 70);
+  lastFrame = now;
+  const from = range.from + (goal.from - range.from) * k, to = range.to + (goal.to - range.to) * k;
+  const done = Math.abs(goal.from - from) + Math.abs(goal.to - to) < (to - from) / 2000;
+  scaleT.setVisibleLogicalRange(done ? goal : { from, to });
+  if (done) goal = null; else requestAnimationFrame(glide);
+}
+$("chartWrap").addEventListener("wheel", e => {
+  e.preventDefault(); e.stopPropagation();
+  const now = goal || scaleT.getVisibleLogicalRange();
+  if (!now) return;
+  const span = now.to - now.from, unit = e.deltaMode === 1 ? 33 : 1;
+  let from, to;
+  if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    const move = (e.deltaX || e.deltaY) * unit * span / 1200;
+    from = now.from + move; to = now.to + move;
+  } else {
+    const share = Math.min(1, Math.max(0, (e.clientX - $("chart").getBoundingClientRect().left) / scaleT.width()));
+    const next = Math.min(1500, Math.max(10, span * Math.exp(e.deltaY * unit * 0.0016)));
+    from = now.from + (span - next) * share; to = from + next;
+  }
+  const idle = !goal;
+  goal = { from, to };
+  if (idle) { lastFrame = performance.now(); requestAnimationFrame(glide); }
+}, { capture: true, passive: false });
+$("chartWrap").addEventListener("pointerdown", () => goal = null, true);
+
+const setBars = candleSeries.setData.bind(candleSeries), putBar = candleSeries.update.bind(candleSeries);
+let liveBar = null, aimBar = null, run = 0;
+candleSeries.setData = data => {
+  run++; goal = null;
+  liveBar = aimBar = data.length ? { ...data[data.length - 1] } : null;
+  setBars(data);
+};
+candleSeries.update = next => {
+  const id = ++run;
+  if (!liveBar || next.time !== liveBar.time) {
+    if (aimBar && next.time > aimBar.time) putBar(aimBar);  // finish the previous candle
+    liveBar = { ...next }; aimBar = next;
+    return putBar(next);
+  }
+  const from = { ...liveBar }, started = performance.now();
+  aimBar = next;
+  (function step(now) {
+    if (id !== run) return;
+    const t = Math.min(1, Math.max(0, (now - started) / 600)), k = 1 - (1 - t) ** 3;
+    for (const key of ["high", "low", "close"]) liveBar[key] = from[key] + (next[key] - from[key]) * k;
+    putBar({ ...liveBar });
+    if (t < 1) requestAnimationFrame(step);
+  })(started);
+};
+loaded = "";
