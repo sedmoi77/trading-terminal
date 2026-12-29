@@ -23,3 +23,15 @@ $("rows").addEventListener("pointerdown", e => {
   $("title").textContent = symbol;
   $("sl").value = $("tp").value = $("price").value = "";
 });
+
+// after login open the instrument of the position with the largest volume
+let openedSession = -1;
+setInterval(() => {
+  if (openedSession === session || !loaded || $("app").classList.contains("hidden")) return;
+  openedSession = session;
+  const top = [...openPositions].sort((a, b) => b.volume - a.volume)[0];
+  if (!top || top.symbol === symbol) return;
+  symbol = top.symbol;
+  if (!symbols.includes(symbol)) symbols.push(symbol);
+  $("title").textContent = symbol;
+}, 100);
