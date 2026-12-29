@@ -41,10 +41,10 @@ function renderTags() {
     const shift = edge + n * 14;
     const profit = `<em class="${p.profit >= 0 ? "plus" : "minus"}">${p.profit >= 0 ? "+" : "−"}${money(Math.abs(p.profit))} ${currency}</em>`;
     put(`${p.ticket}:open`, p.open, "#0a84ff",
-      `<i></i><b>${p.side === "buy" ? "Long" : "Short"} ${p.volume}</b>${profit}<button data-act="close" title="Закрыть позицию">✕</button>`, shift);
+      `<i></i><b>${p.side === "buy" ? "Long" : "Short"} ${p.volume}</b>${profit}${["tp", "sl"].filter(k => !p[k]).map(k => `<button data-drag="${k}">${k.toUpperCase()}</button>`).join("")}<button data-act="close" title="Закрыть позицию">✕</button>`, shift);
     for (const [kind, color] of [["tp", "#30d158"], ["sl", "#ff453a"]]) if (p[kind])
       put(`${p.ticket}:${kind}`, p[kind], color,
-        `<i></i><b>${kind.toUpperCase()}</b>${result(p, p[kind])}<button data-act="${kind}" title="Убрать">✕</button>`, shift + 190);
+        `<i></i><b>${kind.toUpperCase()}</b>${result(p, p[kind])}<button data-act="${kind}" title="Убрать">✕</button>`, shift + 280);
   });
   if (posDrag?.price) {
     const { p, kind, price, valid } = posDrag, color = !valid ? "#8e8e93" : kind === "tp" ? "#30d158" : "#ff453a";
@@ -77,7 +77,7 @@ $("pos").onpointerdown = async e => {
     return toast(r.ok ? "Позиция закрыта" : r.error);
   }
   if (act) return setLevels(p, act === "sl" ? 0 : p.sl, act === "tp" ? 0 : p.tp);
-  posDrag = { p, from: kind, start: e.clientY, line: candleSeries.createPriceLine({ price: p.open, lineWidth: 1, lineStyle: LW.LineStyle.Dashed }) };
+  posDrag = { p, from: e.target.dataset.drag || kind, start: e.clientY, line: candleSeries.createPriceLine({ price: p.open, lineWidth: 1, lineStyle: LW.LineStyle.Dashed }) };
 };
 
 window.addEventListener("pointermove", e => {
@@ -86,7 +86,7 @@ window.addEventListener("pointermove", e => {
   if (price === null) return;
   const { p, from } = posDrag, sign = signOf(p);
   // от цены входа: в сторону прибыли это TP, против позиции это SL
-  const kind = from !== "open" ? from : (price - p.open) * sign > 0 ? "tp" : "sl";
+  const kind = from !== "open" ? from : (price - (quote ? (sign > 0 ? quote.bid : quote.ask) : p.open)) * sign > 0 ? "tp" : "sl";
   const now = quote && (sign > 0 ? quote.bid : quote.ask);
   const valid = price > 0 && (kind === "tp" ? price - now : now - price) * sign > 0;
   Object.assign(posDrag, { price: +price.toFixed(precision), kind, valid });
