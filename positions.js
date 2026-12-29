@@ -1,6 +1,26 @@
 // Карточки позиций на графике: прибыль, перетаскивание TP и SL
 let openPositions = [], posDrag = null;
-const posTags = new Map(), posWait = new Map();
+const posTags = new Map(), posWait = new Map(), posLines = new Map();
+function posAsk(text) {
+  return new Promise(done => {
+    const box = document.createElement("div");
+    box.className = "ask";
+    box.innerHTML = '<div><b>Trading Terminal</b><p></p><nav><button>\u041e\u0442\u043c\u0435\u043d\u0430</button><button class="ok">OK</button></nav></div>';
+    box.querySelector("p").textContent = text;
+    const [no, yes] = box.querySelectorAll("button");
+    const end = answer => { box.remove(); done(answer); };
+    no.onclick = () => end(false);
+    yes.onclick = () => end(true);
+    box.onkeydown = e => { if (e.key === "Escape") end(false); };
+    document.body.append(box);
+    no.focus();
+  });
+}
+function posLine(key, price, color) {
+  let line = posLines.get(key);
+  if (!line) posLines.set(key, line = candleSeries.createPriceLine({ price, color, lineWidth: 1, lineStyle: key.endsWith("open") ? LW.LineStyle.Solid : LW.LineStyle.Dashed }));
+  else if (line.options().price !== price) line.applyOptions({ price });
+}
 const posView = p => p && { ...p, ...posWait.get(p.ticket) };
 chart.applyOptions({ layout: { fontFamily: "'Segoe UI', sans-serif" } });
 
@@ -37,14 +57,14 @@ function tag(key, price, color, html, right) {
 function renderTags() {
   requestAnimationFrame(renderTags);
   const used = new Set(), edge = chart.priceScale("right").width() + 10;
-  const put = (key, ...args) => { used.add(key); tag(key, ...args); };
+  const put = (key, price, color, ...args) => { used.add(key); tag(key, price, color, ...args); if (key !== "ghost") posLine(key, price, color); };
   const mine = cfg.showPositions ? openPositions.filter(p => p.symbol === symbol) : [];
   mine.map(posView).forEach((p, n) => {
     const shift = edge + n * 14;
     const profit = `<em class="${p.profit >= 0 ? "plus" : "minus"}">${p.profit >= 0 ? "+" : "−"}${money(Math.abs(p.profit))} ${currency}</em>`;
     put(`${p.ticket}:open`, p.open, "#0a84ff",
       `<i></i><b>${p.side === "buy" ? "Long" : "Short"} ${p.volume}</b>${profit}${["tp", "sl"].filter(k => !p[k]).map(k => `<button data-drag="${k}">${k.toUpperCase()}</button>`).join("")}<button data-act="close" title="Закрыть позицию">✕</button>`, shift);
-    for (const [kind, color] of [["tp", "#30d158"], ["sl", "#ff453a"]]) if (p[kind])
+    for (const [kind, color] of [["tp", "#30d158"], ["sl", "#ff453a"]]) if (p[kind] && !(posDrag?.price && posDrag.p.ticket === p.ticket && posDrag.kind === kind))
       put(`${p.ticket}:${kind}`, p[kind], color,
         `<i></i><b>${kind.toUpperCase()}</b>${result(p, p[kind])}<button data-act="${kind}" title="Убрать">✕</button>`, shift + 280);
   });
@@ -53,6 +73,7 @@ function renderTags() {
     put("ghost", price, color, `<i></i><b>${kind.toUpperCase()} ${price.toFixed(precision)}</b>${valid ? result(p, price) : "здесь нельзя"}`, edge + 190);
     posDrag.line.applyOptions({ price, color });
   }
+  for (const [key, line] of posLines) if (!used.has(key)) { candleSeries.removePriceLine(line); posLines.delete(key); }
   for (const [key, el] of posTags) if (!used.has(key)) { el.remove(); posTags.delete(key); }
 }
 
@@ -77,7 +98,7 @@ $("pos").onpointerdown = async e => {
   if (!p) return;
   const act = e.target.dataset.act;
   if (act === "close") {
-    if (!confirm("Закрыть позицию?")) return;
+    if (!await posAsk("Закрыть позицию?")) return;
     const r = await pywebview.api.close(ticket);
     return toast(r.ok ? "Позиция закрыта" : r.error);
   }
@@ -86,7 +107,7 @@ $("pos").onpointerdown = async e => {
 };
 
 window.addEventListener("pointermove", e => {
-  if (!posDrag || Math.abs(e.clientY - posDrag.start) < 4 && !posDrag.price) return;
+  if (!posDrag || posDrag.asking || Math.abs(e.clientY - posDrag.start) < 4 && !posDrag.price) return;
   const price = candleSeries.coordinateToPrice(e.clientY - $("chart").getBoundingClientRect().top);
   if (price === null) return;
   const { p, from } = posDrag, sign = signOf(p);
@@ -98,13 +119,14 @@ window.addEventListener("pointermove", e => {
 });
 
 window.addEventListener("pointerup", async () => {
-  if (!posDrag) return;
+  if (!posDrag || posDrag.asking) return;
   const { p, kind, price, valid } = posDrag;
+  if (!price) return endDrag();
+  posDrag.asking = true;  // new level stays on screen while we ask
+  if (!valid) return endDrag(), toast("TP и SL нельзя ставить по эту сторону от текущей цены");
+  const yes = !cfg.confirmOrders || await posAsk(`Поставить ${kind.toUpperCase()} на ${price}?`);
   endDrag();
-  if (!price) return;
-  if (!valid) return toast("TP и SL нельзя ставить по эту сторону от текущей цены");
-  if (cfg.confirmOrders && !confirm(`Поставить ${kind.toUpperCase()} на ${price}?`)) return;
-  await setLevels(p, kind === "sl" ? price : p.sl, kind === "tp" ? price : p.tp);
+  if (yes) await setLevels(p, kind === "sl" ? price : p.sl, kind === "tp" ? price : p.tp);
 });
 window.addEventListener("pointercancel", endDrag);
 window.addEventListener("keydown", e => { if (e.key === "Escape") endDrag(); });

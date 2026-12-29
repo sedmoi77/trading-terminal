@@ -83,7 +83,7 @@
   .up { color: #4ee59b; } .down { color: #ff7a90; }
   #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 12px 20px; max-width: 80%; }
 </style>
-<style>.muted,#trade label,#trade small{color:#fff!important}input::placeholder{color:#ffffffd0}header,#side,#trade,#positions,#tf{text-shadow:0 1px 2px #000a}header b,#trade label{font-size:14px}.tag button[data-drag]{width:auto;padding:0 7px;border-radius:10px;cursor:ns-resize}</style><style>body{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;font-size:14px}.glass{backdrop-filter:none}header,#side,#trade,#positions,#tf{text-shadow:none}.muted,#trade label,#trade small{color:#e8ebf7!important}header b{font-weight:600}</style><style>body{font-size:15px;font-weight:600}.glass{backdrop-filter:blur(30px) saturate(180%)}header,#side,#trade,#positions,#tf{text-shadow:0 1px 2px #000c}header b,th,.quote b,#legend{font-weight:700}#trade label{font-size:15px}.muted,#trade label,#trade small,header .muted{color:#fff!important}</style></head>
+<style>.muted,#trade label,#trade small{color:#fff!important}input::placeholder{color:#ffffffd0}header,#side,#trade,#positions,#tf{text-shadow:0 1px 2px #000a}header b,#trade label{font-size:14px}.tag button[data-drag]{width:auto;padding:0 7px;border-radius:10px;cursor:ns-resize}</style><style>body{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;font-size:14px}.glass{backdrop-filter:none}header,#side,#trade,#positions,#tf{text-shadow:none}.muted,#trade label,#trade small{color:#e8ebf7!important}header b{font-weight:600}</style><style>body{font-size:15px;font-weight:600}.glass{backdrop-filter:blur(30px) saturate(180%)}header,#side,#trade,#positions,#tf{text-shadow:0 1px 2px #000c}header b,th,.quote b,#legend{font-weight:700}#trade label{font-size:15px}.muted,#trade label,#trade small,header .muted{color:#fff!important}</style><style>#toast{position:fixed;top:16px;right:16px;bottom:auto;left:auto;transform:none;z-index:40;width:320px;padding:12px 16px;border-radius:16px;background:#2c2c2ee6;border:1px solid #ffffff26;box-shadow:0 14px 40px #0009;backdrop-filter:blur(30px) saturate(180%);color:#fff;text-align:left}#toast::before{content:'Trading Terminal';display:block;font-size:12px;opacity:.6;margin-bottom:3px}.ask{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#0005}.ask>div{width:300px;padding:20px 16px 16px;border-radius:18px;background:#2c2c2ef2;border:1px solid #ffffff26;box-shadow:0 24px 60px #000b;backdrop-filter:blur(30px);text-align:center;color:#fff}.ask p{white-space:pre-line;margin:8px 0 18px}.ask nav{display:flex;gap:10px}.ask button{flex:1;border:0;border-radius:10px;padding:8px;background:#ffffff24;color:#fff}.ask button.ok{background:#0a84ff}</style></head>
 <body>
 <div id="login">
   <form class="glass" id="loginForm">
@@ -359,7 +359,7 @@ function draw(r, full, key, digits) {
   // уровни открытых позиций на графике
   openPositions = r.positions;
   positionLines.forEach(line => candleSeries.removePriceLine(line));
-  positionLines = r.positions.filter(p => cfg.showPositions && p.symbol === symbol).flatMap(p =>
+  positionLines = r.positions.filter(() => false).flatMap(p =>
     [[p.open, "#0a84ff"], [p.sl, "#ff453a"], [p.tp, "#30d158"]]
       .filter(([price]) => price)
       .map(([price, tint], n) => candleSeries.createPriceLine({ price, color: tint, lineStyle: n ? LW.LineStyle.Dashed : LW.LineStyle.Solid, lineWidth: 1 })))
@@ -414,7 +414,7 @@ document.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
   const limit = $("kind").value === "limit" ? $("price").value : "";
   if ($("kind").value === "limit" && !(+limit > 0)) return toast("Укажите цену лимитного ордера");
   const order = [symbol, b.dataset.side, $("volume").value, $("sl").value, $("tp").value, limit];
-  if (cfg.confirmOrders && !confirm(`${b.textContent} ${order[0]}, объем ${order[2]}, ${limit ? "лимит по " + limit : "по рынку"}?\nSL: ${order[3] ? `${order[3]} пипсов (−${cost(+order[3])})` : "нет"}\nTP: ${order[4] ? `${order[4]} пипсов (+${cost(+order[4])})` : "нет"}`)) return;
+  if (cfg.confirmOrders && !await posAsk(`${b.textContent} ${order[0]}, объем ${order[2]}, ${limit ? "лимит по " + limit : "по рынку"}?\nSL: ${order[3] ? `${order[3]} пипсов (−${cost(+order[3])})` : "нет"}\nTP: ${order[4] ? `${order[4]} пипсов (+${cost(+order[4])})` : "нет"}`)) return;
   b.disabled = true;
   try {
     const r = await pywebview.api.order(...order);
@@ -426,12 +426,12 @@ document.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
 $("rows").onpointerdown = async e => {
   const cancel = e.target.dataset.cancel;
   if (cancel) {
-    if (!confirm("Отменить лимитный ордер?")) return;
+    if (!await posAsk("Отменить лимитный ордер?")) return;
     const r = await pywebview.api.cancel(cancel);
     return toast(r.ok ? "Ордер отменен" : r.error);
   }
   const ticket = e.target.dataset.close;
-  if (!ticket || !confirm("Закрыть позицию?")) return;
+  if (!ticket || !await posAsk("Закрыть позицию?")) return;
   const r = await pywebview.api.close(ticket);
   toast(r.ok ? "Позиция закрыта" : r.error);
 };
