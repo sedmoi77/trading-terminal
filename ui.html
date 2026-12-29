@@ -75,6 +75,8 @@
     <input id="bybitKey" placeholder="API Key" autocomplete="off" spellcheck="false">
     <input id="bybitSecret" type="password" placeholder="API Secret" autocomplete="off">
     <button type="button" class="primary" id="bybitBtn">Подключить Bybit демо</button>
+    <button type="button" id="forgetBtn" class="hidden">Забыть сохраненный ключ</button>
+    <small class="muted">Ключ сохраняется на этом компьютере в зашифрованном виде.</small>
   </form>
 </div>
 
@@ -154,10 +156,18 @@ $("bybitBtn").onclick = async () => {
   $("bybitBtn").disabled = true;
   try {
     const r = await pywebview.api.bybit_login($("bybitKey").value, $("bybitSecret").value);
-    if (r.ok) $("bybitKey").value = $("bybitSecret").value = "";
+    if (r.ok) { $("bybitKey").value = $("bybitSecret").value = ""; showSaved(true); }
     enter(r);
+    if (r.warning) toast(r.warning);
   } finally { $("bybitBtn").disabled = false; }
 };
+
+function showSaved(saved) {
+  $("forgetBtn").classList.toggle("hidden", !saved);
+  $("bybitKey").placeholder = saved ? "API Key сохранен" : "API Key";
+  $("bybitSecret").placeholder = saved ? "API Secret сохранен" : "API Secret";
+}
+$("forgetBtn").onclick = async () => { await pywebview.api.bybit_forget(); showSaved(false); toast("Ключ удален"); };
 
 $("loginForm").onsubmit = async e => {
   e.preventDefault();
@@ -345,6 +355,7 @@ window.addEventListener("pywebviewready", async () => {
   const s = await pywebview.api.load_settings();
   colors = { ...DEFAULT_COLORS, ...s.colors }; customBackground = !!s.customBackground; drawings = s.drawings || {};
   applyColors();
+  if (await pywebview.api.bybit_saved()) { showSaved(true); $("bybitBtn").click(); }  // вход без ввода ключа
 });
 
 // точка рисунка хранится как время и цена, поэтому остается на месте при смене таймфрейма

@@ -12,6 +12,7 @@ import webview
 
 import bybit
 import devmt5
+import keystore
 
 REAL_MT5 = mt5
 
@@ -111,11 +112,20 @@ class Api:
             self._connected = True
             return {"ok": True, "symbols": self._symbols()}
 
+    def bybit_saved(self):
+        return keystore.load() is not None
+
+    def bybit_forget(self):
+        keystore.forget()
+        return {"ok": True}
+
     def bybit_login(self, key, secret):
         """Демо-счет Bybit по API-ключу."""
         global mt5
         with self._lock:
             key, secret = str(key).strip(), str(secret).strip()
+            if not key and not secret:  # пустые поля: берем сохраненный ключ
+                key, secret = keystore.load() or ("", "")
             if not key or not secret:
                 return fail("Заполните API Key и Secret")
             self.logout()
@@ -124,7 +134,12 @@ class Api:
                 return fail(f"Не удалось подключиться: {bybit.last_error()[1]}")
             mt5 = bybit
             self._connected = True
-            return {"ok": True, "symbols": self._symbols()}
+            result = {"ok": True, "symbols": self._symbols()}
+            try:
+                keystore.save(key, secret)  # только после удачного входа
+            except (OSError, AttributeError) as error:
+                result["warning"] = f"Ключ не сохранен: {error}"
+            return result
 
     def dev_login(self, balance=devmt5.START_BALANCE):
         """Режим разработчика: вместо MetaTrader 5 работает имитация из devmt5.py."""
